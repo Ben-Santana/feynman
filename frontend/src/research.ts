@@ -1,13 +1,20 @@
 import { accountSignal, supabase } from './accounts.ts'
 
 export const analyticsTabs = [
-  ['/admin/analytics', 'Engagement'],
+  ['/admin/analytics', 'Overview'],
+  ['/admin/analytics/students', 'Students'],
+  ['/admin/analytics/topics', 'Topics'],
   ['/admin/analytics/pre-topic', 'Pre-topic questions'],
-  ['/admin/analytics/scores', 'Topic scores'],
   ['/admin/analytics/salg-survey', 'SALG survey'],
   ['/admin/analytics/ai-usage', 'AI usage'],
+  ['/admin/analytics/scores', 'Exports'],
 ] as const
-export const isAnalyticsPath = (path: string) => analyticsTabs.some(([tab]) => tab === path)
+// A single student or topic: /admin/analytics/students/<id>, /admin/analytics/topics/<id>.
+export function analyticsDetail(path: string) {
+  const match = /^\/admin\/analytics\/(students|topics)\/([0-9a-f-]{36})$/i.exec(path)
+  return match ? { kind: match[1] as 'students' | 'topics', id: match[2] } : null
+}
+export const isAnalyticsPath = (path: string) => analyticsTabs.some(([tab]) => tab === path) || Boolean(analyticsDetail(path))
 
 export const priorExposureOptions = [['none', 'No'], ['this_course', 'Yes, earlier in this course'], ['elsewhere', 'Yes, somewhere else']] as const
 export const ratingScale = ['Not at all', 'Slightly', 'Moderately', 'Well', 'Very well'] as const
@@ -48,6 +55,25 @@ export type ResearchAnalytics = {
   }
 }
 export const loadResearchAnalytics = (days: number, course: string) => researchRpc<ResearchAnalytics>('admin_research_analytics', { window_days: days, target_course: course || null })
+
+export type StudentConcept = { id: string; name: string; rating: number | null; score: number | null }
+export type StudentTopic = {
+  moduleId: string; title: string; courseId: string; course: string; started: boolean; restarted: boolean
+  answeredAt: string | null; prior: PriorExposure | null; expected: number | null
+  completedAt: string | null; score: number | null; firstScore: number | null; finalScore: number | null; latestScore: number | null
+  minutes: number; lastAt: string | null; concepts: StudentConcept[]
+}
+export type ResearchStudent = {
+  id: string; name: string; email: string; code: string; courses: ResearchCourse[]
+  firstAt: string | null; lastAt: string | null
+  // activeDays, minutes and the open/view counts cover the selected date range.
+  activeDays: number; minutes: number; totalDays: number; totalMinutes: number; appOpens: number; topicOpens: number; reportViews: number
+  weeks: string[]; daily: { date: string; minutes: number; events: number }[]; topics: StudentTopic[]
+  aiCost: number | null; aiCalls: number
+}
+export type ResearchModule = { id: string; title: string; courseId: string; course: string; publishedAt: string; concepts: { id: string; name: string }[] }
+export type ResearchStudents = { days: number; generatedAt: string; students: ResearchStudent[]; modules: ResearchModule[] }
+export const loadResearchStudents = (days: number, course: string) => researchRpc<ResearchStudents>('admin_research_students', { window_days: days, target_course: course || null })
 
 export type ResearchCourse = { id: string; name: string }
 export const loadResearchCourses = () => researchRpc<ResearchCourse[]>('admin_research_courses')

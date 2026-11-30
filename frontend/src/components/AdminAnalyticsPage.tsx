@@ -1,12 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { accountFetch } from '../accounts'
 import './AdminPage.css'
 import './AdminAnalyticsPage.css'
 import { Select } from './Select'
 import { ResearchExports } from './ResearchExports'
 import { SalgSurveySection } from './AdminSalgSurveyPage'
-import { dateRangeOptions, EngagementSection, PreTopicSection } from './AnalyticsResearch'
-import { analyticsTabs, loadResearchCourses, type ResearchCourse } from '../research'
+import { OverviewSection, PreTopicSection, type StudentFilter } from './AnalyticsResearch'
+import { StudentDetail, StudentsSection } from './AnalyticsStudents'
+import { TopicDetail, TopicsSection } from './AnalyticsTopics'
+import { PageLink, topicRollups } from './analyticsShared'
+import { analyticsDetail, analyticsTabs, loadResearchAnalytics, loadResearchCourses, loadResearchStudents, type ResearchCourse } from '../research'
 
 type Metric = 'cost' | 'tokens'
 type UsageRow = { name: string; cost: number | null; tokens: number; calls: number }
@@ -72,8 +75,7 @@ function FeatureBars({ rows, metric }: { rows: UsageRow[]; metric: Metric }) {
   </li>)}</ul>
 }
 
-function UsageSection() {
-  const [days, setDays] = useState(30)
+function UsageSection({ days }: { days: number }) {
   const [metric, setMetric] = useState<Metric>('cost')
   const [user, setUser] = useState('')
   const [search, setSearch] = useState('')
@@ -91,6 +93,8 @@ function UsageSection() {
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
   }, [days, user, version])
+  const [shownDays, setShownDays] = useState(days)
+  if (shownDays !== days) { setShownDays(days); setLoading(true); setError(''); setData(null) }
   function startRequest() { setLoading(true); setError(''); setData(null) }
   function selectUser(id: string) { if (id !== user) { startRequest(); setUser(id) } }
   const totals = data?.totals
@@ -99,7 +103,7 @@ function UsageSection() {
   const top = [...(data?.features || [])].sort((a, b) => Number(b[metric] || 0) - Number(a[metric] || 0))[0]
   const topShare = totals && top && Number(totals[metric]) > 0 ? Number(top[metric]) / Number(totals[metric]) * 100 : 0
   return <section className="analytics-section" aria-labelledby="usage-title">
-    <div className="credit-section-heading"><h2 id="usage-title">AI credit usage</h2><div className="credit-controls"><div className="credit-metric-switch" role="group" aria-label="Usage metric"><button type="button" aria-pressed={metric === 'cost'} onClick={() => setMetric('cost')}>Spend (USD)</button><button type="button" aria-pressed={metric === 'tokens'} onClick={() => setMetric('tokens')}>Tokens</button></div><Select label="Date range" hideLabel className="custom-select-inline credit-range" value={String(days)} options={dateRangeOptions} onChange={value => { startRequest(); setDays(Number(value)) }} /><button type="button" disabled={loading} onClick={() => { startRequest(); setVersion(value => value + 1) }}>Refresh</button></div></div>
+    <div className="credit-section-heading"><h2 id="usage-title">AI credit usage</h2><div className="credit-controls"><div className="credit-metric-switch" role="group" aria-label="Usage metric"><button type="button" aria-pressed={metric === 'cost'} onClick={() => setMetric('cost')}>Spend (USD)</button><button type="button" aria-pressed={metric === 'tokens'} onClick={() => setMetric('tokens')}>Tokens</button></div><button type="button" disabled={loading} onClick={() => { startRequest(); setVersion(value => value + 1) }}>Refresh</button></div></div>
     <div className="credit-scope"><Select label="Usage for" className="custom-select-inline" value={user} onChange={selectUser} options={[{ value: '', label: 'All users' }, ...(data?.users.filter(row => row.id).map(row => ({ value: row.id!, label: `${row.name}${row.email ? ` · ${row.email}` : ''}` })) ?? []), ...(user && !selectedUser ? [{ value: user, label: 'Selected user' }] : [])]} />{user && <button type="button" onClick={() => selectUser('')}>Clear</button>}</div>
     {error && <p role="alert" className="admin-error">{error}</p>}
     <div aria-busy={loading}>
@@ -127,8 +131,28 @@ function UsageSection() {
   </section>
 }
 
+const dateRangeOptions = [7, 30, 90].map(n => ({ value: String(n), label: `Last ${n} days` }))
+
+// Results for a previous filter are hidden while the new ones load.
+function useLoad<T>(key: string, enabled: boolean, load: () => Promise<T>) {
+  const [state, setState] = useState<{ key: string; data: T | null; error: string }>({ key: '', data: null, error: '' })
+  useEffect(() => {
+    if (!enabled) return
+    let disposed = false
+    void load().then(data => { if (!disposed) setState({ key, data, error: '' }) }).catch(reason => { if (!disposed) setState({ key, data: null, error: reason instanceof Error ? reason.message : 'Could not load analytics.' }) })
+    return () => { disposed = true }
+    // The key covers everything the loader reads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, enabled])
+  const current = state.key === key
+  return { data: current ? state.data : null, error: current ? state.error : '', loading: enabled && !current }
+}
+
 export function AdminAnalyticsPage({ page, onNavigate }: { page: string; onNavigate: (path: string) => void }) {
   const [course, setCourse] = useState('')
+  const [days, setDays] = useState(30)
+  const [filter, setFilter] = useState<StudentFilter>('all')
+  const [version, setVersion] = useState(0)
   const [courses, setCourses] = useState<ResearchCourse[]>([])
   const [coursesError, setCoursesError] = useState('')
   useEffect(() => {
@@ -136,17 +160,59 @@ export function AdminAnalyticsPage({ page, onNavigate }: { page: string; onNavig
     void loadResearchCourses().then(result => { if (!disposed) setCourses(result) }).catch(reason => { if (!disposed) setCoursesError(reason.message) })
     return () => { disposed = true }
   }, [])
-  const research = page !== '/admin/analytics/ai-usage' && page !== '/admin/analytics/salg-survey'
-  return <section className="admin-page analytics-overview" aria-labelledby="analytics-title"><div className="admin-shell">
+  const detail = analyticsDetail(page)
+  // Opening a student or topic from far down a list starts at its heading.
+  const top = useRef<HTMLElement>(null)
+  const shown = useRef(page)
+  useEffect(() => {
+    if (shown.current !== page && (detail || analyticsDetail(shown.current))) top.current?.scrollIntoView({ block: 'start' })
+    shown.current = page
+  }, [page, detail])
+  const tab = detail ? `/admin/analytics/${detail.kind}` : page
+  const research = tab !== '/admin/analytics/ai-usage' && tab !== '/admin/analytics/salg-survey'
+  const loads = research && tab !== '/admin/analytics/scores'
+  const ranged = ['/admin/analytics', '/admin/analytics/students', '/admin/analytics/ai-usage'].includes(tab)
+  const key = `${days}:${course}:${version}`
+  const analytics = useLoad(key, loads, () => loadResearchAnalytics(days, course))
+  const roster = useLoad(key, loads, () => loadResearchStudents(days, course))
+  const rollups = useMemo(() => roster.data ? topicRollups(roster.data.students, roster.data.modules) : [], [roster.data])
+  const loading = (label: string) => <p className="credit-loading" role="status">Loading {label}…</p>
+  const failed = (message: string) => <p role="alert" className="admin-error">{message}</p>
+  const missing = (label: string, path: string, parent: string) => <div className="analytics-notice"><p>This {label} is not in the current selection. They may be outside the selected course, or the link may be out of date.</p><PageLink path={path} onNavigate={onNavigate}>Back to {parent}</PageLink></div>
+  function openStudents(next: StudentFilter) { setFilter(next); onNavigate('/admin/analytics/students') }
+
+  let content: ReactNode
+  if (tab === '/admin/analytics/scores') content = <ResearchExports course={course} courseName={courses.find(item => item.id === course)?.name} />
+  else if (tab === '/admin/analytics/salg-survey') content = <SalgSurveySection />
+  else if (tab === '/admin/analytics/ai-usage') content = <UsageSection days={days} />
+  else if (tab === '/admin/analytics/students' || tab === '/admin/analytics/topics') {
+    const student = detail?.kind === 'students' ? roster.data?.students.find(item => item.id === detail.id) : undefined
+    const topic = detail?.kind === 'topics' ? rollups.find(item => item.id === detail.id) : undefined
+    content = roster.error ? failed(roster.error) : !roster.data ? loading(tab.endsWith('students') ? 'students' : 'topics')
+      : detail?.kind === 'students' ? student ? <StudentDetail key={student.id} student={student} modules={roster.data.modules} days={days} onNavigate={onNavigate} /> : missing('student', '/admin/analytics/students', 'students')
+      : detail?.kind === 'topics' ? topic ? <TopicDetail key={topic.id} topic={topic} onNavigate={onNavigate} /> : missing('topic', '/admin/analytics/topics', 'topics')
+      : tab === '/admin/analytics/students' ? <StudentsSection roster={roster.data} days={days} filter={filter} onFilter={setFilter} onNavigate={onNavigate} />
+      : <TopicsSection roster={roster.data} onNavigate={onNavigate} />
+  } else {
+    // Totals still show when student details cannot load.
+    content = analytics.error ? failed(analytics.error) : !analytics.data || roster.loading ? loading(tab === '/admin/analytics' ? 'engagement' : 'pre-topic answers') : <>
+      {roster.error && <p className="analytics-notice" role="status">Student and topic details are unavailable: {roster.error}</p>}
+      {tab === '/admin/analytics/pre-topic' ? <PreTopicSection data={analytics.data} roster={roster.data} onNavigate={onNavigate} />
+        : <OverviewSection key={key} data={analytics.data} roster={roster.data} days={days} course={course} onNavigate={onNavigate} onStudents={openStudents} />}
+    </>
+  }
+  const updated = loads ? analytics.data?.generatedAt || roster.data?.generatedAt : undefined
+  return <section ref={top} className="admin-page analytics-overview" aria-labelledby="analytics-title"><div className="admin-shell">
     <header className="credit-header"><h1 id="analytics-title">Analytics</h1>
-      {research && <Select label="Course" className="custom-select-inline analytics-course" value={course} onChange={setCourse} options={[{ value: '', label: 'All courses' }, ...courses.map(item => ({ value: item.id, label: item.name }))]} />}
+      <div className="analytics-filters">
+        {research && <Select label="Course" className="custom-select-inline analytics-course" value={course} onChange={setCourse} options={[{ value: '', label: 'All courses' }, ...courses.map(item => ({ value: item.id, label: item.name }))]} />}
+        {ranged && <Select label="Date range" hideLabel className="custom-select-inline credit-range" value={String(days)} options={dateRangeOptions} onChange={value => setDays(Number(value))} />}
+        {loads && <button type="button" className="analytics-refresh" disabled={analytics.loading || roster.loading} onClick={() => setVersion(value => value + 1)}>Refresh</button>}
+      </div>
     </header>
-    <nav className="analytics-tabs" aria-label="Analytics sections">{analyticsTabs.map(([path, label]) => <button type="button" key={path} aria-current={page === path ? 'page' : undefined} onClick={() => onNavigate(path)}>{label}</button>)}</nav>
+    <nav className="analytics-tabs" aria-label="Analytics sections">{analyticsTabs.map(([path, label]) => <button type="button" key={path} aria-current={tab === path ? 'page' : undefined} onClick={() => onNavigate(path)}>{label}</button>)}</nav>
     {coursesError && research && <p role="alert" className="admin-error">{coursesError}</p>}
-    {page === '/admin/analytics/pre-topic' ? <PreTopicSection course={course} />
-      : page === '/admin/analytics/scores' ? <ResearchExports course={course} courseName={courses.find(item => item.id === course)?.name} />
-      : page === '/admin/analytics/salg-survey' ? <SalgSurveySection />
-      : page === '/admin/analytics/ai-usage' ? <UsageSection />
-      : <EngagementSection course={course} />}
+    {content}
+    {updated && <p className="credit-updated">Updated {new Date(updated).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</p>}
   </div></section>
 }
