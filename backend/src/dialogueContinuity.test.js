@@ -29,7 +29,7 @@ test('follow-up strategy is scoped to the unresolved item and receives prior evi
       value.nextEvidenceObjective = 'Explain enumerating the input combinations.';
       return value;
     }
-    assert.deepEqual(tool.schema.properties.strategyChoice.properties.rubricItem.enum, [table, '']);
+    assert.ok(system.includes(`rubricItem must be exactly one of ${JSON.stringify([table])}`));
     assert.match(system, /Dialogue state/);
     assert.match(system, /Do not restart an explanation/);
     assert.match(system, /How does the rule give each output/);

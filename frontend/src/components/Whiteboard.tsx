@@ -42,6 +42,8 @@ const eraserSize = 64
 const strokeSizes = [2, 4, 7, 12, 20]
 const historyLimit = 30
 const textFontSize = 28
+// Longest edge, in pixels, of a board image sent with a message.
+const boardImageMaxEdge = 1568
 const textLineHeight = 34
 
 function wrapText(context: CanvasRenderingContext2D, value: string, maxWidth: number) {
@@ -223,14 +225,20 @@ export const Whiteboard = forwardRef<WhiteboardHandle, { open: boolean }>(functi
       const margin = Math.round(32 * pixelRatio.current)
       const left = Math.max(0, ink.left - margin)
       const top = Math.max(0, ink.top - margin)
+      const width = Math.min(source.width, ink.right + margin + 1) - left
+      const height = Math.min(source.height, ink.bottom + margin + 1) - top
+      // Every later turn sends this image to the model again, and its cost grows with its area.
+      // High-density screens and large boards are scaled down to the cap; smaller drawings are untouched.
+      const scale = Math.min(1, boardImageMaxEdge / Math.max(width, height))
       const image = document.createElement('canvas')
-      image.width = Math.min(source.width, ink.right + margin + 1) - left
-      image.height = Math.min(source.height, ink.bottom + margin + 1) - top
+      image.width = Math.max(1, Math.round(width * scale))
+      image.height = Math.max(1, Math.round(height * scale))
       const context = image.getContext('2d')
       if (!context) return null
       context.fillStyle = '#ffffff'
       context.fillRect(0, 0, image.width, image.height)
-      context.drawImage(source, -left, -top)
+      context.imageSmoothingQuality = 'high'
+      context.drawImage(source, left, top, width, height, 0, 0, image.width, image.height)
       return { image: image.toDataURL('image/png'), version: version.current }
     },
     markSent: sent => { sentVersion.current = Math.max(sentVersion.current, sent) },

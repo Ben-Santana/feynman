@@ -304,7 +304,7 @@ export function createApiServer({ query, hosted = false, env = process.env, prom
       try { input = validate(input); } catch (error) { return send(400, { error: error.message }); }
       if (!configured) return send(503, { error: configurationError });
       const tracedQuery = calls ? async (instructions, messages, response, options) => {
-        const call = { role: ['evaluate_learning', 'evaluate_refined', 'diagnose_understanding'].includes(response.name) ? 'evaluator' : response.name === 'summarize_learning' ? 'report' : 'learner', request: structuredClone({ model, instructions, messages, response }) };
+        const call = { role: ['evaluate_learning', 'evaluate_refined', 'evaluate_with_recovery', 'diagnose_understanding'].includes(response.name) ? 'evaluator' : response.name === 'summarize_learning' ? 'report' : 'learner', request: structuredClone({ model, instructions, messages, response }) };
         calls.push(call);
         const started = Date.now();
         try {
@@ -323,7 +323,7 @@ export function createApiServer({ query, hosted = false, env = process.env, prom
         persistedAssessment: prepared?.previous?.payload.assessment,
         openSkips: prepared?.openSkips,
         onAssessment: prepared ? async assessment => {
-          assessmentRecord = await accountService.topicReports.record(account, prepared, assessment, { provider, model: operationModels.get('evaluate_refined') || model, prompt: prompts.version });
+          assessmentRecord = await accountService.topicReports.record(account, prepared, assessment, { provider, model: operationModels.get('evaluate_refined') || operationModels.get('evaluate_with_recovery') || model, prompt: prompts.version });
           if (assessment.complete || assessment.readyToAdvance) await accountService.topicReports.report?.(account, prepared.sessionId, { save: true, mode: 'completed', onlyIfComplete: true });
         } : undefined,
       });

@@ -223,3 +223,24 @@ test('openings and unfinished Quantitative Analyze reviews make no comparison mo
     assert.equal(result.shadow.status, 'not_run');
   }
 });
+
+test('whiteboard images precede the grading material so earlier images stay a cacheable prefix', async () => {
+  const { evaluatorMaterial } = await import('./refinedEvaluator.js');
+  const { loadPrompts } = await import('./promptStore.js');
+  const { anthropicMessages } = await import('./providers/AnthropicProvider.js');
+  const board = `data:image/png;base64,${Buffer.from('89504e470d0a1a0a', 'hex').toString('base64')}`;
+  const blocks = request => evaluatorMaterial(createEvaluationContext(request), loadPrompts()).messages[0].content;
+  const first = input(); first.messages[1].boardImage = board;
+  const second = structuredClone(first);
+  second.messages.push({ id: 'question2', role: 'assistant', content: 'Why does that take work?' }, { id: 'answer2', role: 'user', content: 'Charges are pushed apart.', boardImage: board });
+  const [one, two] = [blocks(first), blocks(second)];
+  assert.deepEqual(one.map(block => block.type), ['text', 'image', 'text']);
+  assert.deepEqual(two.map(block => block.type), ['text', 'image', 'text', 'image', 'text']);
+  // Only the newest image carries the marker; the earlier turn's blocks are otherwise unchanged.
+  assert.deepEqual(two.map(block => Boolean(block.cache)), [false, false, false, true, false]);
+  assert.deepEqual(two.slice(0, 2), [one[0], { ...one[1], cache: undefined }].map(({ cache: _cache, ...block }) => block));
+  assert.equal(JSON.parse(two.at(-1).text).transcript.length, 4);
+  assert.deepEqual(anthropicMessages([{ role: 'user', content: two }])[0].content[3].cache_control, { type: 'ephemeral' });
+  assert.equal(anthropicMessages([{ role: 'user', content: two }])[0].content[1].cache_control, undefined);
+  assert.equal(blocks(input()).length, 1);
+});

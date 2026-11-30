@@ -47,7 +47,7 @@ try {
           const call = {
             bytes: Buffer.byteLength(JSON.stringify({ instructions, messages, response })),
             messageCount: messages.length,
-            strategies: response.schema.properties.strategyChoice?.properties.strategyId.enum.filter(id => id !== 'none') || [],
+            strategies: instructions.includes('Reviewed strategies: ') ? JSON.parse(instructions.split('Reviewed strategies: ')[1].split('\n')[0]).map(strategy => strategy.id) : [],
           };
           calls.push(call);
           return query(instructions, messages, response, { ...options, onUsage: ({ usage }) => {

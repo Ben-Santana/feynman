@@ -22,9 +22,12 @@ export function evaluatorMaterial(context, prompts) {
   const levelRubric = ['remember', 'understand'].includes(context.level) || context.learningType === 'quantitative' ? prompts.text(`chat.rubric.${context.level}`) : profile.tasks[context.level];
   const task = taskDefinition(context, `${levelRubric}${context.level === 'apply' && context.learningType === 'quantitative' ? `\n${profile.tasks.apply}` : ''}${context.criterion ? `\nThe full user-defined passing requirement must also be demonstrated; it cannot be waived: ${context.criterion}` : ''}`);
   const transcript = context.messages.map(m => ({ messageId: m.id, messageIndex: m.messageIndex, role: m.role, content: m.content, ...(m.skipRubricItem ? { learningAction: 'skip', skippedGoal: m.skipRubricItem } : {}), ...(m.background?.taskLevel === context.level ? { background: m.background, originalTaskQuestion: context.messages[m.background.originalMessageIndex]?.content } : {}), ...(m.assistance ? { assistance: 'prerequisite explanation, not learner evidence' } : {}), ...(m.independentCheck ? { independentCheck: true } : {}), ...(m.paper ? { paper: m.paper } : {}), ...(m.review ? { review: m.review } : {}), ...(m.boardImage ? { imageReference: '[Whiteboard image]' } : {}) }));
-  const content = [{ type: 'text', text: JSON.stringify({ schemaVersion: 1, stageId: context.stageId, topic: context.topic, level: context.level, learningType: context.learningType, learningTypeGuidance: profile.help[context.level], definitions: [...context.criteria, task], transcript, references: [], scoringExamples: [], evidenceScope: context.learningType === 'quantitative' && context.level === 'analyze' ? 'Supplied full concept conversation and review; level_task needs a learner explanation after the latest paper review.' : 'Only the supplied current-stage transcript may be credited.' }) }];
-  for (const m of context.messages) if (m.boardImage) content.push({ type: 'text', text: `Image for messageId ${m.id}` }, { type: 'image', mimeType: 'image/png', data: m.boardImage.slice('data:image/png;base64,'.length) });
-  return { task, messages: [{ role: 'user', content }] };
+  const material = { type: 'text', text: JSON.stringify({ schemaVersion: 1, stageId: context.stageId, topic: context.topic, level: context.level, learningType: context.learningType, learningTypeGuidance: profile.help[context.level], definitions: [...context.criteria, task], transcript, references: [], scoringExamples: [], evidenceScope: context.learningType === 'quantitative' && context.level === 'analyze' ? 'Supplied full concept conversation and review; level_task needs a learner explanation after the latest paper review.' : 'Only the supplied current-stage transcript may be credited.' }) };
+  // Images come first, in conversation order, so earlier turns' images form an unchanged prefix that
+  // the provider can read from its prompt cache. The material changes every turn and goes last.
+  const images = context.messages.flatMap(m => m.boardImage ? [{ type: 'text', text: `Image for messageId ${m.id}` }, { type: 'image', mimeType: 'image/png', data: m.boardImage.slice('data:image/png;base64,'.length) }] : []);
+  if (images.length) images[images.length - 1] = { ...images.at(-1), cache: true };
+  return { task, messages: [{ role: 'user', content: [...images, material] }] };
 }
 
 
@@ -83,7 +86,7 @@ export async function evaluateWithRecovery(input, recoveryInputs, query, prompts
   const [shared] = active.messages;
   const sections = recovery.flatMap((section, index) => {
     if (!section) return [];
-    const { transcript, ...material } = JSON.parse(section.messages[0].content[0].text);
+    const { transcript, ...material } = JSON.parse(section.messages[0].content.at(-1).text);
     return [{
       key: `recovery_${index + 1}`,
       material,

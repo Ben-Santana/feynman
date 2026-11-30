@@ -22,9 +22,15 @@ test('strategy shortlist prioritizes evidence operations and can omit strategy s
     objective: 'Compare the result under a changed condition and explain why.',
     blockers: ['transfer_check_needed'],
   });
-  assert.deepEqual(options.property.properties.strategyId.enum, [
-    'controlled-comparison', 'boundary-case', 'method-applicability', 'none',
-  ]);
+  assert.deepEqual(options.strategyIds, ['controlled-comparison', 'boundary-case', 'method-applicability']);
+  assert.match(options.instructions, /strategyId must be one of \["controlled-comparison","boundary-case","method-applicability","none"\]/);
+  // The cached prompt prefix holds the tool schema and catalog rules, so neither may follow the shortlist.
+  const other = inlineQuestionStrategies(request, { objective: 'Explain why the mechanism works.' });
+  assert.notDeepEqual(other.strategyIds, options.strategyIds);
+  assert.deepEqual(other.property, options.property);
+  assert.equal(other.catalog, options.catalog);
+  assert.doesNotMatch(options.catalog, /Reviewed strategies/);
+  assert.throws(() => options.validate({ strategyId: other.strategyIds.find(id => !options.strategyIds.includes(id)), rationale: 'Outside the shortlist.', targetQuote: request.messages[1].content, rubricItem: request.aspects[0] }), /compatible with the active level/);
   assert.equal(inlineQuestionStrategies(request, { objective: 'Continue the lesson.' }), null);
 });
 
@@ -149,7 +155,7 @@ test('ordinary chat API sends actual catalog rules and returns a grounded inline
     const records = JSON.parse(instructions.split('Reviewed strategies: ')[1].split('\n')[0]);
     assert.deepEqual(records.find(s => s.id === selected.id).constructionRules, selected.constructionRules);
     assert.ok(records.length > 0 && records.length <= 3);
-    assert.deepEqual(tool.schema.properties.strategyChoice.properties.strategyId.enum, [...records.map(s => s.id), 'none']);
+    assert.ok(instructions.includes(`strategyId must be one of ${JSON.stringify([...records.map(s => s.id), 'none'])}`));
     assert.ok(tool.schema.required.includes('strategyChoice'));
     return { message: 'In your explanation, what keeps acting on the puck after contact ends?', expression: 'confused', strategyChoice: { strategyId: selected.id, rationale: 'Examine the remaining influence after contact ends.', targetQuote: request.messages[1].content, rubricItem: request.aspects[0] } };
   } });

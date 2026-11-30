@@ -337,3 +337,47 @@ test('the cache boundary splits Anthropic system blocks and disappears for ChatG
   await createProviderQuery(chatgptProvider)(instructions, [{ role: 'user', content: 'Hi' }], output);
   assert.equal(sentInstructions, 'Stable rules\nTurn focus');
 });
+
+test('per-turn reply instructions follow the conversation so earlier turns stay a cacheable prefix', async () => {
+  const { anthropicRequest } = await import('./providers/AnthropicProvider.js');
+  const { PROMPT_TURN_BOUNDARY } = await import('./providers/LanguageModelProvider.js');
+  const image = { type: 'image', mimeType: 'image/png', data: 'aGVsbG8=' };
+  const instructions = focus => `Stable rules${PROMPT_CACHE_BOUNDARY}Session role${PROMPT_TURN_BOUNDARY}${focus}`;
+  const first = [{ role: 'user', content: 'Begin.' }, { role: 'assistant', content: 'What is V?' }, { role: 'user', content: [{ type: 'text', text: 'Voltage.' }, image] }];
+  const second = [...first, { role: 'assistant', content: 'And I?' }, { role: 'user', content: 'Current.' }];
+  const one = anthropicRequest(instructions('Ask about V.'), first, 'reply_to_teacher', '\nCall the tool.');
+  const two = anthropicRequest(instructions('Ask about I.'), second, 'reply_to_teacher', '\nCall the tool.');
+  // The system prompt no longer carries anything that changes between turns.
+  assert.deepEqual(one.system, [{ type: 'text', text: 'Stable rules', cache_control: { type: 'ephemeral' } }, { type: 'text', text: 'Session role\nCall the tool.' }]);
+  assert.deepEqual(two.system, one.system);
+  assert.match(one.messages.at(-1).content.at(-1).text, /^\[Instructions from the application[^\n]*\]\nAsk about V\.$/);
+  assert.match(two.messages.at(-1).content.at(-1).text, /Ask about I\.$/);
+  // Everything up to the first turn's cache marker is sent again unchanged, apart from the marker itself.
+  const flat = request => request.messages.flatMap(message => message.content.map(({ cache_control: _marker, ...block }) => JSON.stringify([message.role, block])));
+  const marked = request => request.messages.flatMap(message => message.content.map(block => Boolean(block.cache_control)));
+  const prefix = marked(one).indexOf(true) + 1;
+  assert.equal(prefix, flat(one).length - 1);
+  assert.deepEqual(flat(two).slice(0, prefix), flat(one).slice(0, prefix));
+  assert.deepEqual(marked(two).filter(Boolean).length, 1);
+  assert.equal(marked(two).indexOf(true), flat(two).length - 2);
+  // Without a turn part, or for ChatGPT, nothing moves.
+  assert.deepEqual(anthropicRequest('Instructions', first, 'evaluate_refined').messages[0].content, 'Begin.');
+  assert.equal(withoutCacheBoundary(instructions('Ask about V.')), 'Stable rules\nSession role\nAsk about V.');
+});
+
+test('a live-shaped reply request keeps its focus out of the system prompt', async () => {
+  const { chat } = await import('./chat.js');
+  const bodies = [];
+  const provider = new AnthropicProvider({ env: { ANTHROPIC_API_KEY: 'test-key' }, fetcher: async (_url, options) => {
+    const body = JSON.parse(options.body); bodies.push(body);
+    return new Response(JSON.stringify({ stop_reason: 'tool_use', content: [{ type: 'tool_use', name: body.tools[0].name, input: { message: 'What is the unit of charge?', expression: 'attentive' } }] }));
+  } });
+  await chat({ level: 'understand', topic: 'Charge', learningType: 'quantitative', aspects: ['Explain what charge is'], messages: [] }, createProviderQuery(provider));
+  const [body] = bodies;
+  assert.equal(body.tools[0].name, 'reply_to_teacher');
+  const system = body.system.map(block => block.text).join('\n');
+  assert.match(system, /Follow the focus for this turn/);
+  assert.doesNotMatch(system, /Open this level with one specific question|turn-boundary/);
+  assert.match(body.messages.at(-1).content.at(-1).text, /Open this level with one specific question/);
+  assert.ok(body.messages.at(-1).content.at(-2).cache_control);
+});

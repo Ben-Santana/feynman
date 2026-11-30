@@ -1,6 +1,7 @@
 import { InvalidOutputError } from '../structuredOutput.js';
 /**
- * @typedef {{type: 'text', text: string} | {type: 'image' | 'document', mimeType: string, data: string}} ContentBlock
+ * @typedef {{type: 'text', text: string} | {type: 'image' | 'document', mimeType: string, data: string, cache?: boolean}} ContentBlock
+ * `cache` marks the end of a prefix that repeats across requests; providers without prompt caching ignore it.
  * @typedef {{role: 'user' | 'assistant', content: string | ContentBlock[]}} ModelMessage
  * @typedef {{name: string, description?: string, schema: object}} StructuredResponse
  * @typedef {{instructions: string, messages: ModelMessage[], response: StructuredResponse, signal?: AbortSignal, onUsage?: (event: {model?: string, usage?: object}) => Promise<void>}} GenerationRequest
@@ -12,7 +13,10 @@ import { InvalidOutputError } from '../structuredOutput.js';
 // Instructions before this marker are identical across a session's turns, so
 // providers that support prompt caching may cache them. Others drop the marker.
 export const PROMPT_CACHE_BOUNDARY = '\n[[feynman:cache-boundary]]\n';
-export const withoutCacheBoundary = instructions => instructions.split(PROMPT_CACHE_BOUNDARY).join('\n');
+// Instructions after this marker change on every turn. A provider that caches conversations may send them
+// after the conversation, so the earlier turns stay an unchanged, cacheable prefix. Others drop the marker.
+export const PROMPT_TURN_BOUNDARY = '\n[[feynman:turn-boundary]]\n';
+export const withoutCacheBoundary = instructions => instructions.split(PROMPT_CACHE_BOUNDARY).join('\n').split(PROMPT_TURN_BOUNDARY).join('\n');
 
 export class AIError extends Error {
   constructor(message, status = 502) { super(message); this.name = 'AIError'; this.status = status; }
