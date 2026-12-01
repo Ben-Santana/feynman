@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { priorExposureOptions, ratingScale, type ResearchAnalytics, type ResearchStudent, type ResearchStudents } from '../research'
-import { addDays, ago, BarChart, dayLabel, duration, fullDate, mean, Meter, number, PageLink, percent, share, signed, Stats, studentPath, Switch, topicPath, topicRollups, useWidth, type Navigate } from './analyticsShared'
+import { addDays, ago, BarChart, DataTable, dayLabel, duration, fullDate, mean, Meter, number, PageLink, percent, share, signed, Stats, studentPath, Switch, topicPath, topicRollups, useWidth, type Column, type Navigate } from './analyticsShared'
 
 export type StudentFilter = 'all' | 'active' | 'returning' | 'inactive'
 
@@ -132,6 +132,70 @@ function CalibrationPlot({ points, onNavigate }: { points: Point[]; onNavigate: 
   </div>
 }
 
+type ConceptPoint = { rating: number; score: number; concept: string; topic: string; student: ResearchStudent }
+// One dot per student and concept: the self-rating given before the topic
+// against the score for that concept. Equal dots sit side by side.
+function ConceptPlot({ points, onNavigate }: { points: ConceptPoint[]; onNavigate: Navigate }) {
+  const [active, setActive] = useState<number | null>(null)
+  const [container, width] = useWidth(420)
+  const size = Math.min(width, 420)
+  const pad = 40, inner = size - pad - 12, column = inner / 5
+  const y = (value: number) => 12 + (1 - value / 100) * inner
+  const center = (rating: number) => pad + (rating - .5) * column
+  const placed = (() => {
+    const stacks = new Map<string, number[]>()
+    points.forEach((point, index) => { const key = `${point.rating}:${Math.round(point.score)}`; stacks.set(key, [...(stacks.get(key) ?? []), index]) })
+    // Dots with the same rating and score fill a block of rows around that score.
+    const offsets: { dx: number; dy: number }[] = [], pitch = 10, perRow = Math.max(1, Math.floor((column - 8) / pitch))
+    for (const [key, stack] of stacks) {
+      const rows = Math.ceil(stack.length / perRow), span = (rows - 1) * pitch
+      const top = Math.max(y(100), Math.min(y(Number(key.split(':')[1])) - span / 2, y(0) - span))
+      stack.forEach((index, order) => {
+        const inRow = Math.min(perRow, stack.length - Math.floor(order / perRow) * perRow)
+        offsets[index] = { dx: (order % perRow - (inRow - 1) / 2) * pitch, dy: top + Math.floor(order / perRow) * pitch }
+      })
+    }
+    return offsets
+  })()
+  const means = ratingScale.map((_, index) => mean(points.filter(point => point.rating === index + 1).map(point => point.score)))
+  const selected = active === null ? null : points[active]
+  return <div className="calibration-plot" ref={container}>
+    <div className="credit-chart-readout" aria-live="polite">{selected ? <><span>{selected.student.name} · {selected.concept} · {selected.topic}</span><strong>Rated {selected.rating} · {ratingScale[selected.rating - 1]} · scored {percent(selected.score)}</strong></> : <span>Each dot is one student's concept · select a dot to open the student</span>}</div>
+    <svg viewBox={`0 0 ${size} ${size + 28}`} width={size} role="group" aria-label={`Self-rating against concept score for ${points.length} completed concepts. Bars mark the mean score for each rating.`}>
+      {[0, 50, 100].map(value => <g key={value}>
+        <line className="credit-gridline" x1={pad} x2={pad + inner} y1={y(value)} y2={y(value)} />
+        <text x={pad - 8} y={y(value) + 4} textAnchor="end">{value}%</text>
+      </g>)}
+      {ratingScale.map((label, index) => <g key={label}>
+        {index > 0 && <line className="credit-gridline" x1={pad + index * column} x2={pad + index * column} y1={y(0)} y2={y(100)} />}
+        <text x={center(index + 1)} y={y(0) + 18} textAnchor="middle">{size >= 400 ? label : index + 1}</text>
+      </g>)}
+      <text x={pad + inner / 2} y={size + 24} textAnchor="middle">Self-rating before the topic</text>
+      {points.map((point, index) => {
+        const open = () => onNavigate(studentPath(point.student.id))
+        const cx = center(point.rating) + placed[index].dx, cy = placed[index].dy
+        return <g key={index} tabIndex={0} role="link" className={`calibration-point is-link${active === index ? ' is-active' : ''}`} aria-label={`${point.student.name}, ${point.concept}, ${point.topic}: rated ${point.rating}, ${ratingScale[point.rating - 1]}, scored ${percent(point.score)}`}
+          onClick={open} onKeyDown={event => { if (event.key === 'Enter') open() }} onMouseEnter={() => setActive(index)} onMouseLeave={() => setActive(null)} onFocus={() => setActive(index)} onBlur={() => setActive(null)}>
+          <circle cx={cx} cy={cy} r={5} fill="transparent" />
+          <circle className="calibration-dot" cx={cx} cy={cy} r={4} />
+        </g>
+      })}
+      {means.map((value, index) => value !== null && <line key={index} className="calibration-mean" x1={center(index + 1) - column / 2 + 4} x2={center(index + 1) + column / 2 - 4} y1={y(value)} y2={y(value)} />)}
+    </svg>
+    <p className="calibration-axis-note">Vertical axis: concept score. Bars mark the mean score for each rating.{size < 400 ? ` 1 is ${ratingScale[0]}, 5 is ${ratingScale[4]}.` : ''}</p>
+    {!points.length && <p className="credit-chart-empty">Dots appear when students finish topics they rated concepts for.</p>}
+  </div>
+}
+
+type ConceptRow = { key: string; name: string; moduleId: string; topic: string; ratings: number[]; scores: number[] }
+const conceptColumns = (onNavigate: Navigate): Column<ConceptRow>[] => [
+  { key: 'name', label: 'Concept', sort: row => row.name, render: row => <span className="analytics-person">{row.name}<span><PageLink path={topicPath(row.moduleId)} onNavigate={onNavigate}>{row.topic}</PageLink></span></span> },
+  { key: 'ratings', label: 'Ratings', align: 'right', sort: row => row.ratings.length, render: row => number.format(row.ratings.length) },
+  { key: 'completed', label: 'Completed', align: 'right', sort: row => row.scores.length, render: row => number.format(row.scores.length) },
+  { key: 'rating', label: 'Mean self-rating', align: 'right', sort: row => mean(row.ratings), render: row => `${mean(row.ratings)!.toFixed(1)} of 5` },
+  { key: 'score', label: 'Mean score', align: 'right', sort: row => mean(row.scores), render: row => percent(mean(row.scores)) },
+]
+
 function HorizontalBars({ rows, label }: { rows: { name: string; value: number | null; meta: string }[]; label: 'percent' | 'count' }) {
   const max = label === 'percent' ? 100 : Math.max(...rows.map(item => item.value || 0), 1)
   return <ul className="credit-feature-bars">{rows.map(row => <li key={row.name}>
@@ -143,10 +207,26 @@ function HorizontalBars({ rows, label }: { rows: { name: string; value: number |
 
 export function PreTopicSection({ data, roster, onNavigate }: { data: ResearchAnalytics; roster: ResearchStudents | null; onNavigate: Navigate }) {
   const p = data.prequestionnaire
+  const [view, setView] = useState<'concepts' | 'topics'>('concepts')
   // With student details loaded, each dot knows whose topic it is.
   const points: Point[] = roster
     ? roster.students.flatMap(student => student.topics.flatMap(topic => topic.expected === null || topic.score === null ? [] : [{ expected: Number(topic.expected), actual: Number(topic.score), title: topic.title, student }]))
     : p.points
+  // Concept ratings and scores come with the student details.
+  const { conceptPoints, conceptRows } = useMemo(() => {
+    const conceptPoints: ConceptPoint[] = [], rows = new Map<string, ConceptRow>()
+    for (const student of roster?.students ?? []) for (const topic of student.topics) for (const concept of topic.concepts) {
+      if (concept.rating === null) continue
+      const key = `${topic.moduleId}:${concept.id}`
+      const row = rows.get(key) ?? { key, name: concept.name, moduleId: topic.moduleId, topic: topic.title, ratings: [], scores: [] }
+      rows.set(key, row); row.ratings.push(Number(concept.rating))
+      if (concept.score === null) continue
+      row.scores.push(Number(concept.score))
+      conceptPoints.push({ rating: Number(concept.rating), score: Number(concept.score), concept: concept.name, topic: topic.title, student })
+    }
+    return { conceptPoints, conceptRows: [...rows.values()] }
+  }, [roster])
+  const byConcept = Boolean(roster) && view === 'concepts'
   return <section className="analytics-section" aria-labelledby="pre-topic-analytics-title">
     <header className="analytics-section-header"><div><h2 id="pre-topic-analytics-title">Pre-topic questions</h2><p className="analytics-section-note">Self-assessment before each assigned topic, compared with the score from that first attempt. All time.</p></div></header>
     <Stats items={[
@@ -157,20 +237,24 @@ export function PreTopicSection({ data, roster, onNavigate }: { data: ResearchAn
       { label: 'Calibration gap', value: signed(p.gap), note: p.gap === null ? 'Expected minus actual' : Number(p.gap) > 0 ? 'Overconfident on average' : Number(p.gap) < 0 ? 'Underconfident on average' : 'Accurate on average' },
     ]} />
     <div className="analytics-two-column">
-      <section className="credit-panel"><header><h3>Expected vs actual score</h3><span>{number.format(points.length)} completed topics</span></header><CalibrationPlot points={points} onNavigate={onNavigate} /></section>
+      <section className="credit-panel"><header><h3>{byConcept ? 'Self-rating vs concept score' : 'Expected vs actual score'}</h3>{roster ? <Switch label="Compare by" value={view} options={[['concepts', 'Concepts'], ['topics', 'Topics']]} onChange={setView} /> : <span>{number.format(points.length)} completed topics</span>}</header>
+        {byConcept ? <ConceptPlot points={conceptPoints} onNavigate={onNavigate} /> : <CalibrationPlot points={points} onNavigate={onNavigate} />}</section>
       <div className="analytics-stack">
-        <section className="credit-panel"><header><h3>Self-rating vs concept score</h3><span>Mean concept score</span></header>
+        <section className="credit-panel"><header><h3>Mean concept score by self-rating</h3><span>All concepts</span></header>
           <HorizontalBars label="percent" rows={p.ratings.map(row => ({ name: `${row.rating} · ${ratingScale[row.rating - 1]}`, value: row.score, meta: `${number.format(row.count)} ratings · ${number.format(row.scored)} with a score` }))} /></section>
         <section className="credit-panel"><header><h3>Studied the topic before</h3><span>Responses</span></header>
           <HorizontalBars label="count" rows={priorExposureOptions.map(([value, name]) => ({ name, value: p.prior[value], meta: share(p.prior[value], p.responses) + ' of responses' }))} /></section>
       </div>
     </div>
+    {roster && <section className="credit-panel analytics-table-panel"><header><h3>By concept</h3><span>Self-rating is 1 to 5</span></header>
+      <DataTable caption="Concepts" columns={conceptColumns(onNavigate)} rows={conceptRows} rowKey={row => row.key} initialSort={{ key: 'ratings', descending: true }} pageSize={15} empty="Concepts appear after students answer the pre-topic questions." />
+    </section>}
     <section className="credit-panel"><header><h3>By topic</h3><span>Gap is expected minus actual</span></header>
       {!p.topics.length ? <p className="credit-empty">Topics appear after students answer the pre-topic questions.</p> : <div className="analytics-table-scroll"><table className="analytics-table">
         <thead><tr><th scope="col">Topic</th><th scope="col">Course</th><th scope="col">Responses</th><th scope="col">Completed</th><th scope="col">Expected</th><th scope="col">Actual</th><th scope="col">Gap</th></tr></thead>
         <tbody>{p.topics.map(row => <tr key={row.moduleId}><th scope="row">{roster ? <PageLink path={topicPath(row.moduleId)} onNavigate={onNavigate}>{row.title}</PageLink> : row.title}</th><td>{row.course || '—'}</td><td>{number.format(row.responses)}</td><td>{number.format(row.completed)}</td><td>{percent(row.expected)}</td><td>{percent(row.actual)}</td><td>{row.expected === null || row.actual === null ? '—' : signed(Number(row.expected) - Number(row.actual))}</td></tr>)}</tbody>
       </table></div>}
     </section>
-    <p className="credit-note">Students answer before their first attempt; restarts are not asked again. Expected score is compared with the score shown to the student.</p>
+    <p className="credit-note">Students answer before their first attempt; restarts are not asked again. Expected score is compared with the score shown to the student. Concept scores are recorded when the student finishes the topic.</p>
   </section>
 }

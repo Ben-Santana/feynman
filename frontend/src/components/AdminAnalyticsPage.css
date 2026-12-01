@@ -210,6 +210,7 @@
 .calibration-plot svg text { fill: var(--muted-foreground); font-family: inherit; font-size: 11px; font-variant-numeric: tabular-nums; }
 .calibration-plot .calibration-region { font-size: 11px; opacity: .8; }
 .calibration-diagonal { stroke: var(--muted-foreground); stroke-dasharray: 4 4; stroke-width: 1.5; }
+.calibration-mean { stroke: var(--foreground); stroke-width: 2.5; stroke-linecap: round; pointer-events: none; }
 .calibration-dot { fill: var(--primary); stroke: var(--background); stroke-width: 2; pointer-events: none; }
 .calibration-point { cursor: crosshair; }
 .calibration-point.is-active .calibration-dot, .calibration-point:focus .calibration-dot { fill: var(--primary-hover); r: 7; }
