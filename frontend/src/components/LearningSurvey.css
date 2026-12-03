@@ -37,3 +37,7 @@
 .pre-topic-expected { display: grid; gap: 12px; margin: 20px 0 0; font-weight: 550; }
 .pre-topic-expected select { justify-self: start; min-width: 180px; padding: 10px 12px; border: 1px solid #8887; border-radius: 8px; background: var(--background, #fff); color: inherit; font: inherit; font-weight: 400; }
 @media (max-width: 600px) { .pre-topic-scale { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pre-topic-scale label { flex-direction: row; justify-content: flex-start; text-align: left; } }
+
+.salg-page { width: 100%; max-width: 950px; margin: 0 auto; padding: clamp(16px, 4vw, 48px); box-sizing: border-box; }
+.learning-survey-page { width: 100%; max-height: none; margin: 0; }
+.learning-survey-page h1 { margin: 0; font-size: 1.6rem; line-height: 1.3; font-weight: 600; }

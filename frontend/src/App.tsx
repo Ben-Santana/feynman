@@ -186,7 +186,7 @@ export default function App({ account, onProfileUpdated, authMode }: { account: 
   const isChatPage = page === '/chat'
   const isSessionsPage = page === '/sessions'
   const isSummaryPage = page === '/summary'
-  const isDashboardPage = !isAnalyticsPage && !isAdminAIModelPage && !isAdminCoursesPage && !isCourseCreatePage && !isCoursesPage && !isModuleEditor && !isChatPage && !isSessionsPage && !isSummaryPage && !['/profile', '/settings', '/character', '/admin', '/inbox', '/developer'].includes(page)
+  const isDashboardPage = !isAnalyticsPage && !isAdminAIModelPage && !isAdminCoursesPage && !isCourseCreatePage && !isCoursesPage && !isModuleEditor && !isChatPage && !isSessionsPage && !isSummaryPage && !['/profile', '/settings', '/character', '/admin', '/inbox', '/developer', '/salg'].includes(page)
   const [sessionId, setSessionId] = useState('')
   const [title, setTitle] = useState('')
   const [learningType, setLearningType] = useState<LearningType | null>(null)
@@ -526,6 +526,12 @@ export default function App({ account, onProfileUpdated, authMode }: { account: 
   const sentMessage = (items: Concept[]) => items.some(concept => concept.messages.some(message => message.role === 'user'))
   const surveyInvite = account.role === 'student' && survey.ready && !survey.status?.submittedAt && (sentMessage(concepts) || savedSessions.some(record => sentMessage(record.concepts)))
   const showSurvey = survey.show
+  const closeSurvey = survey.close
+  useEffect(() => {
+    if (!survey.open) return
+    closeSurvey()
+    if (page !== '/salg') navigate('/salg')
+  }, [survey.open, closeSurvey, page, navigate])
   useEffect(() => {
     const leftChat = lastPage.current === '/chat' && page !== '/chat'
     lastPage.current = page
@@ -830,7 +836,7 @@ export default function App({ account, onProfileUpdated, authMode }: { account: 
     : currentConcept && !assignment && !currentConcept.finalSummary && currentConcept.passed < levels.length ? 'Sends when you continue' : 'Not sent. This chat is finished.'
 
   function renderPage() {
-    if (page === '/salg') return <main className="survey-required"><h1>SALG survey</h1>{account.role !== 'student' ? <p>This survey is for student accounts.</p> : survey.error ? <><p role="alert">{survey.error}</p><button onClick={() => void survey.refresh().catch(() => {})}>Retry</button></> : !survey.ready ? <p role="status">Checking survey status…</p> : survey.status?.submittedAt ? <p role="status">Your survey has been submitted. Thank you.</p> : survey.status ? <><p>{survey.status.topicTitle}</p><button onClick={survey.show}>Open survey</button></> : <button onClick={survey.show}>Open survey</button>}<button onClick={() => navigate('/sessions')}>Back to sessions</button></main>
+    if (page === '/salg') return <main className="salg-page">{account.role !== 'student' ? <><h1>SALG survey</h1><p>This survey is for student accounts.</p></> : survey.error ? <><h1>SALG survey</h1><p role="alert">{survey.error}</p><button onClick={() => void survey.refresh().catch(() => {})}>Retry</button></> : !survey.ready ? <p role="status">Checking survey status…</p> : survey.status?.submittedAt ? <><h1>SALG survey</h1><p role="status">Your survey has been submitted. Thank you.</p></> : <LearningSurveyDialog inline open status={survey.status} onLater={() => {}} onSubmitted={survey.submitted} />}</main>
     if (page === '/profile' || page === '/settings') return <SettingsPage account={account} authMode={authMode} onProfileUpdated={onProfileUpdated} appearance={appearance} />
     if (isAdminAIModelPage) return account.role === 'admin' && account.hosted ? <main><AdminAIModelPage /></main> : <main><p>Page unavailable.</p></main>
     if (isAnalyticsPage) return account.role === 'admin' ? <main><AdminAnalyticsPage page={page} onNavigate={navigateFromSidebar} /></main> : <main><p>Admin access required.</p></main>
@@ -900,7 +906,7 @@ export default function App({ account, onProfileUpdated, authMode }: { account: 
     </ConfirmDialog>}
     {survey.error && !isChatPage && <p className="account-error" role="alert">{survey.error}</p>}
     {renderPage()}
-    {account.role === 'student' && survey.ready && !survey.status?.submittedAt && <LearningSurveyDialog open={survey.open} status={survey.status} onLater={() => { survey.close(); if (survey.status && isChatPage && !(started && sessionComplete(concepts))) { skipSurveyInvite.current = true; navigate('/sessions') } }} onSubmitted={survey.submitted} />}
+
   </>
-  return isAnalyticsPage || isAdminAIModelPage || isAdminCoursesPage || isCourseCreatePage || isCoursesPage || isModuleEditor || (isChatPage && !started) || isSummaryPage || isDashboardPage || isSessionsPage || page === '/profile' || page === '/settings' || page === '/character' || page === '/admin' || page === '/inbox' || isDeveloperPage ? <DashboardShell key={account.id} account={account} appearance={appearance} activePage={isDashboardPage ? '/dashboard' : isChatPage && !started ? '/sessions' : isSummaryPage ? sessionBackPath : page} onNavigate={navigateFromSidebar} onCustomizeAvatar={() => navigateFromSidebar('/character')}>{content}</DashboardShell> : content
+  return isAnalyticsPage || isAdminAIModelPage || isAdminCoursesPage || isCourseCreatePage || isCoursesPage || isModuleEditor || (isChatPage && !started) || isSummaryPage || isDashboardPage || isSessionsPage || page === '/profile' || page === '/settings' || page === '/character' || page === '/admin' || page === '/inbox' || page === '/salg' || isDeveloperPage ? <DashboardShell key={account.id} account={account} appearance={appearance} activePage={isDashboardPage ? '/dashboard' : isChatPage && !started ? '/sessions' : isSummaryPage ? sessionBackPath : page} onNavigate={navigateFromSidebar} onCustomizeAvatar={() => navigateFromSidebar('/character')}>{content}</DashboardShell> : content
 }

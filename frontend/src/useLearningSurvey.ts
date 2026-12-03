@@ -39,5 +39,6 @@ export function useLearningSurvey(account: Account, refreshKey: string) {
     } catch (reason) { setError((reason as Error).message); return false }
   }, [account.role, refresh])
   const show = useCallback(() => setOpen(true), [])
-  return { status, ready, error, open, guard, refresh, show, close: () => setOpen(false), submitted: () => { requestVersion.current++; setStatus(current => ({ sessionId: null, topicTitle: null, ...current, submittedAt: new Date().toISOString() })); setOpen(false) } }
+  const close = useCallback(() => setOpen(false), [])
+  return { status, ready, error, open, guard, refresh, show, close, submitted: () => { requestVersion.current++; setStatus(current => ({ sessionId: null, topicTitle: null, ...current, submittedAt: new Date().toISOString() })); setOpen(false) } }
 }
