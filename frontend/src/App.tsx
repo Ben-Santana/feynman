@@ -830,6 +830,7 @@ export default function App({ account, onProfileUpdated, authMode }: { account: 
     : currentConcept && !assignment && !currentConcept.finalSummary && currentConcept.passed < levels.length ? 'Sends when you continue' : 'Not sent. This chat is finished.'
 
   function renderPage() {
+    if (page === '/salg') return <main className="survey-required"><h1>SALG survey</h1>{account.role !== 'student' ? <p>This survey is for student accounts.</p> : survey.error ? <><p role="alert">{survey.error}</p><button onClick={() => void survey.refresh().catch(() => {})}>Retry</button></> : !survey.ready ? <p role="status">Checking survey status…</p> : survey.status?.submittedAt ? <p role="status">Your survey has been submitted. Thank you.</p> : survey.status ? <><p>{survey.status.topicTitle}</p><button onClick={survey.show}>Open survey</button></> : <button onClick={survey.show}>Open survey</button>}<button onClick={() => navigate('/sessions')}>Back to sessions</button></main>
     if (page === '/profile' || page === '/settings') return <SettingsPage account={account} authMode={authMode} onProfileUpdated={onProfileUpdated} appearance={appearance} />
     if (isAdminAIModelPage) return account.role === 'admin' && account.hosted ? <main><AdminAIModelPage /></main> : <main><p>Page unavailable.</p></main>
     if (isAnalyticsPage) return account.role === 'admin' ? <main><AdminAnalyticsPage page={page} onNavigate={navigateFromSidebar} /></main> : <main><p>Admin access required.</p></main>

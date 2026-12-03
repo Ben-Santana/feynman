@@ -43,9 +43,9 @@ async function fixture(t) {
   return { db, as, one };
 }
 const document = (passed = 0, target = 'understand') => ({ version: 1, session: { started: true, concepts: [{ id: 'energy', name: 'Energy', passed, target }] } });
-const answers = () => Object.fromEntries([...Array.from({ length: 19 }, (_, i) => [String(i + 1), i < 15 ? 'Great Gain' : 'Great Help']), ...['concept_change', 'skills_developed', 'most_helpful', '20', '21'].map(id => [id, 'None'])]);
+const answers = () => ({ '1': 'Great Gain', '5': 'Great Gain', '6': 'Great Gain', '17': 'Great Help', '19': 'Great Help', '20': 'None' });
 
-test('survey requires a completed topic, survives a blocked deletion, validates all answers and unlocks the next topic', async t => {
+test('survey requires a completed topic, survives blocked session deletion, validates all answers and unlocks the next topic', async t => {
   const { db, as, one } = await fixture(t);
   await as(student);
   const save = (id, doc, revision = 0) => one("select * from public.save_learning_session($1,'Energy',$2,$3)", [id, doc, revision]);
@@ -61,10 +61,10 @@ test('survey requires a completed topic, survives a blocked deletion, validates 
   await assert.rejects(save('cccccccc-cccc-4ccc-8ccc-cccccccccccc', document()), error => error.code === '42501');
   await assert.rejects(one('select public.delete_learning_session($1,2)', [first]), error => error.code === '42501');
   assert.equal((await one('select public.learning_survey_status() as status')).status.sessionId, first);
-  for (const invalid of [{}, { ...answers(), '1': 'Great Help' }, { ...answers(), '16': 'Great Gain' }, { ...answers(), '20': '  ' }, { ...answers(), extra: 'x' }, { ...answers(), '21': 'a'.repeat(5001) }]) {
+  for (const invalid of [{}, { ...answers(), '1': 'Great Help' }, { ...answers(), '19': 'Great Gain' }, { ...answers(), '17': 'Great Gain' }, { ...answers(), '6': 'Great Help' }, { ...answers(), '20': '  ' }, { ...answers(), extra: 'x' }, { ...answers(), '20': 'a'.repeat(5001) }]) {
     await assert.rejects(one('select public.submit_learning_survey($1)', [invalid]), error => error.code === '23514');
   }
-  const valid = { ...answers(), '2': 'Not Applicable', '19': 'Not Applicable' };
+  const valid = { ...answers(), '5': 'Not Applicable', '19': 'Not Applicable' };
   await one('select public.submit_learning_survey($1)', [valid]);
   assert.ok((await one('select public.learning_survey_status() as status')).status.submittedAt);
   await assert.rejects(one('select public.submit_learning_survey($1)', [answers()]), /already submitted/);
@@ -79,6 +79,7 @@ test('survey requires a completed topic, survives a blocked deletion, validates 
   assert.equal(report.pending, 0);
   assert.deepEqual(report.responses[0].answers, valid);
   assert.equal(report.responses[0].studentId, student);
+  assert.equal(report.responses[0].version, 'salg-v2');
   // Admin learning never creates a student survey.
   await save(first, document(4));
   assert.equal((await one('select public.learning_survey_status() as status')).status, null);
@@ -138,7 +139,7 @@ test('AI access checks pending surveys for students and fails closed when checki
 
 test('CSV exports all responses, escapes quoted multiline answers, and prevents spreadsheet formulas', async () => {
   const { surveyCsv, surveyQuestions, gainsScale, helpfulnessScale } = await import('../../frontend/src/learningSurvey.ts');
-  assert.equal(surveyQuestions.length, 24);
+  assert.equal(surveyQuestions.length, 6);
   assert.deepEqual(gainsScale, ['No Gains', 'A Little Gain', 'Moderate Gain', 'Good Gain', 'Great Gain', 'Not Applicable']);
   assert.deepEqual(helpfulnessScale, ['No Help', 'A Little Help', 'Moderate Help', 'Good Help', 'Great Help', 'Not Applicable']);
   const csv = surveyCsv([{ studentId: student, name: '=SUM(1,2)', email: 'student@example.com', sessionId: first, topicTitle: 'Energy', requiredAt: '2026-10-22', submittedAt: '2026-10-22', version: 'salg-v1', answers: { ...answers(), '20': 'First line\n"Second", line', '21': ' @SUM(A1)' } }]);

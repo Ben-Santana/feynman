@@ -261,3 +261,5 @@ failures are logged by the API without interrupting learning requests.
 ## Topic reports and research scores
 
 Students can finish a topic with gaps, inspect criterion evidence and first/final scores, and resume specific practice goals. Admin research downloads are available under Analytics. Apply `supabase/migrations/202611030001_topic_reports.sql` before using this feature; see [scoring, exports, and study calibration](backend/docs/topic-report-scoring.md) for setup and definitions.
+
+The SALG survey is available at `/salg` (for example, https://feynman-opal.vercel.app/salg). Students sign in to respond; completing a topic is optional. The survey has five rating questions and one written question. Apply `supabase/migrations/202612030001_short_salg_survey.sql` with the frontend update. Submitted original responses retain their v1 version; analytics can switch between versions and CSV exports include both.

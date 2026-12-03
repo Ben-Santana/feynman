@@ -1,8 +1,9 @@
 import { accountSignal, supabase } from './accounts.ts'
 
+
 export const gainsScale = ['No Gains', 'A Little Gain', 'Moderate Gain', 'Good Gain', 'Great Gain', 'Not Applicable']
 export const helpfulnessScale = ['No Help', 'A Little Help', 'Moderate Help', 'Good Help', 'Great Help', 'Not Applicable']
-export const surveySections = [
+export const legacySurveySections = [
   { title: 'Gains in conceptual understanding', prompt: 'As a result of using Feynman AI, what gains did you make in your understanding of the following?', questions: [
     ['1', 'The main concept I studied.'],
     ['2', 'The underlying principles that explain how or why the concept works.'],
@@ -37,6 +38,14 @@ export const surveySections = [
     ['21', 'How, if at all, might using Feynman AI change the way you study or learn in the future?'],
   ] },
 ]
+export const surveySections: typeof legacySurveySections = [
+  { title: 'Gains in conceptual understanding', prompt: '', questions: [['1', 'How much did Feynman AI improve your understanding of the concept you studied?']] },
+  { title: 'Gains in learning and reasoning skills', prompt: '', questions: [['5', 'How much did Feynman AI improve your ability to explain concepts in your own words?']] },
+  { title: 'Identifying gaps in understanding', prompt: '', questions: [['6', 'How much did Feynman AI improve your ability to identify gaps or misconceptions in your understanding?']] },
+  { title: 'Helpfulness of feedback', prompt: '', questions: [['17', 'How much did receiving feedback about your understanding help you learn?']] },
+  { title: 'Helpfulness of Feynman AI activities', prompt: '', questions: [['19', 'How much did reconsidering your explanation after being asked additional questions help you learn?']] },
+  { title: 'Overall learning experience', prompt: '', questions: [], written: [['20', 'How, if at all, might using Feynman AI change the way you study or learn in the future?']] },
+]
 export const surveyQuestions = surveySections.flatMap(section => [...section.questions, ...(section.open ? [section.open] : []), ...(section.written || [])])
 // sessionId and topicTitle are null when the survey was taken by choice, before any completed topic.
 export type SurveyStatus = { sessionId: string | null; topicTitle: string | null; submittedAt: string | null } | null
@@ -55,7 +64,8 @@ export const submitSurvey = (answers: Record<string, string>) => surveyRpc<void>
 export function surveyCsv(responses: SurveyResponse[]) {
   // Prevent spreadsheet formulas in user-entered answers and names.
   const cell = (value: string) => `"${(/^[\s]*[=+@\-\t\r]/.test(value) ? "'" + value : value).replaceAll('"', '""')}"`
-  const headings = ['Student ID', 'Name', 'Email', 'Session ID', 'Topic', 'Required at', 'Submitted at', 'Survey version', ...surveyQuestions.map(([id, text]) => `${id}: ${text}`)]
-  const rows = responses.map(row => [row.studentId, row.name, row.email, row.sessionId, row.topicTitle, row.requiredAt, row.submittedAt, row.version, ...surveyQuestions.map(([id]) => row.answers[id] || '')])
+  const exportQuestions = [...surveyQuestions, ...legacySurveySections.flatMap(section => [...section.questions, ...(section.open ? [section.open] : []), ...(section.written || [])]).filter(([id]) => !surveyQuestions.some(([current]) => current === id))]
+  const headings = ['Student ID', 'Name', 'Email', 'Session ID', 'Topic', 'Required at', 'Submitted at', 'Survey version', ...exportQuestions.map(([id, text]) => `${id}: ${text}`)]
+  const rows = responses.map(row => [row.studentId, row.name, row.email, row.sessionId, row.topicTitle, row.requiredAt, row.submittedAt, row.version, ...exportQuestions.map(([id]) => row.answers[id] || '')])
   return '\uFEFF' + [headings, ...rows].map(row => row.map(cell).join(',')).join('\r\n')
 }

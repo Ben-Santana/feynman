@@ -1,29 +1,33 @@
 import { useEffect, useState } from 'react'
-import { gainsScale, helpfulnessScale, surveyCsv, surveyRpc, surveySections, type SurveyAnalytics } from '../learningSurvey'
+import { gainsScale, helpfulnessScale, surveyCsv, surveyRpc, surveySections, legacySurveySections, type SurveyAnalytics } from '../learningSurvey'
 
 export function SalgSurveySection() {
-  const [data, setData] = useState<SurveyAnalytics | null>(null)
+  const [rawData, setData] = useState<SurveyAnalytics | null>(null)
   const [error, setError] = useState('')
   const [version, setVersion] = useState(0)
+  const [surveyVersion, setSurveyVersion] = useState('salg-v2')
   useEffect(() => {
     let disposed = false
     void surveyRpc<SurveyAnalytics>('admin_learning_survey_responses').then(result => { if (!disposed) { setData(result); setError('') } }).catch(reason => { if (!disposed) setError(reason.message) })
     return () => { disposed = true }
   }, [version])
+  const allResponses = rawData?.responses || []
+  const data = rawData && { ...rawData, responses: allResponses.filter(row => row.version === surveyVersion) }
   function download() {
     if (!data) return
-    const url = URL.createObjectURL(new Blob([surveyCsv(data.responses)], { type: 'text/csv;charset=utf-8' }))
+    const url = URL.createObjectURL(new Blob([surveyCsv(allResponses)], { type: 'text/csv;charset=utf-8' }))
     const link = document.createElement('a'); link.href = url; link.download = 'feynman-learning-survey-responses.csv'; link.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
   if (!data && !error) return <p className="credit-loading" role="status">Loading survey responses…</p>
   const total = data?.responses.length || 0
   return <section className="analytics-section survey-analytics" aria-labelledby="survey-analytics-title">
-    <header className="survey-analytics-header"><div><h2 id="survey-analytics-title">SALG survey</h2><p className="analytics-section-note">Asked once per student, after their first completed topic. Exports include names and emails.</p></div><div className="survey-analytics-actions"><button type="button" onClick={() => setVersion(value => value + 1)}>Refresh</button><button type="button" className="survey-export" disabled={!total} onClick={download}>Export responses (CSV)</button></div></header>
+    <header className="survey-analytics-header"><div><h2 id="survey-analytics-title">SALG survey</h2><p className="analytics-section-note">Asked once per student, after their first completed topic. Exports include names and emails.</p></div><div className="survey-analytics-actions"><button type="button" onClick={() => setVersion(value => value + 1)}>Refresh</button><button type="button" className="survey-export" disabled={!allResponses.length} onClick={download}>Export responses (CSV)</button></div></header>
+    <label>Survey version <select value={surveyVersion} onChange={event => setSurveyVersion(event.target.value)}><option value="salg-v2">Six questions (v2)</option><option value="salg-v1">Original survey (v1)</option></select></label>
     {error && <p role="alert" className="admin-error">{error}</p>}
-    {data && <><dl className="survey-stat-cards"><div><dt>Submitted</dt><dd>{total}</dd></div><div><dt>Pending</dt><dd>{data.pending}</dd></div><div><dt>Completion rate</dt><dd>{total + data.pending ? `${Math.round(total / (total + data.pending) * 100)}%` : '—'}</dd></div></dl>
+    {data && <><dl className="survey-stat-cards"><div><dt>Submitted</dt><dd>{total}</dd></div><div><dt>Pending</dt><dd>{data.pending}</dd></div><div><dt>Completion rate</dt><dd>{allResponses.length + data.pending ? `${Math.round(allResponses.length / (allResponses.length + data.pending) * 100)}%` : '—'}</dd></div></dl>
       {!total ? <p className="admin-empty">No survey responses yet.</p> : <><p className="survey-analytics-note">Ratings show counts and percentages of submitted responses. Means use 1–5 and exclude Not Applicable.</p>
-        {surveySections.map(section => <section className="survey-analytics-section" key={section.title}><h3>{section.title}</h3>
+        {(surveyVersion === 'salg-v1' ? legacySurveySections : surveySections).map(section => <section className="survey-analytics-section" key={section.title}><h3>{section.title}</h3>
           {section.questions.map(([id, text]) => {
             const scale = Number(id) >= 16 ? helpfulnessScale : gainsScale
             const counts = scale.map(option => data.responses.filter(row => row.answers[id] === option).length)
