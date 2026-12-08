@@ -139,6 +139,9 @@ test('server persistence freezes configuration, deduplicates retries, preserves 
   assert.equal(assignmentRoster.filename, 'physics-energy-review-roster.csv');
   assert.ok(assignmentRoster.content.split('\r\n')[1].startsWith(`"${student}@example.com","100",`));
   assert.ok((await f.service.export(admin, rosterParams)).content.includes(`"${student}@example.com","75"\r\n`));
+  await f.db.query('update public.profiles set email=$2 where id=$1', [student, 'student@wpi.edu']);
+  assert.ok((await f.service.export(admin, byAssignment)).content.split('\r\n')[1].startsWith('"student","100",'));
+  assert.ok((await f.service.export(admin, rosterParams)).content.includes('"student@wpi.edu","75"\r\n'));
 });
 
 test('a completed topic awards 100 points once, even after a restart', async t => {
