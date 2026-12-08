@@ -182,6 +182,22 @@ export function buildTopicReport(context, sessionId, finishMode) {
     goals, priorities, levelChecks };
 }
 
+// Admin analytics: credit on the rubric items a student has attempted so far,
+// finished topic or not. Correct is 1, correct after a stated mistake or a
+// partly correct answer is 0.5, and an incorrect answer is 0. Items never
+// answered, and plain skips, are not attempts.
+export function attemptCredit(goal) {
+  if (goal.status === 'demonstrated') return goal.score;
+  if (goal.status === 'partial') return 0.5;
+  if (goal.status === 'needs_work') return 0;
+  if (goal.status === 'skipped' && goal.proof?.mistake) return 0;
+  return null;
+}
+export function attemptSummary(goals) {
+  const credits = goals.map(attemptCredit).filter(credit => credit !== null);
+  return { attempted: credits.length, earned: credits.reduce((sum, credit) => sum + credit, 0) };
+}
+
 // Protect spreadsheet consumers as well as preserving commas/newlines.
 export function csv(rows, columns) {
   const cell = value => '"' + String(value ?? '').replace(/^[=+@\-\t\r]/, "'$&").replaceAll('"', '""') + '"';

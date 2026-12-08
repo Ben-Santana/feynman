@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { priorExposureOptions, ratingScale, type ResearchModule, type ResearchStudent, type ResearchStudents, type StudentTopic } from '../research'
-import { ago, BarChart, Crumbs, DataTable, dayLabel, daysSince, duration, fullDate, Meter, money, number, PageLink, percent, signed, Spark, Stats, Status, statusLabels, studentPath, summarize, Switch, topicGap, topicPath, topicStatus, windowDates, type Column, type Navigate, type StudentSummary } from './analyticsShared'
+import { ago, attemptNote, BarChart, Crumbs, DataTable, dayLabel, daysSince, duration, fullDate, Meter, money, number, PageLink, percent, signed, Spark, Stats, Status, statusLabels, studentPath, summarize, Switch, topicGap, topicPath, topicStatus, windowDates, type AttemptScore, type Column, type Navigate, type StudentSummary } from './analyticsShared'
 import type { StudentFilter } from './AnalyticsResearch'
 
 const filters: readonly (readonly [StudentFilter, string])[] = [['all', 'All'], ['active', 'Active'], ['returning', 'Returning'], ['inactive', 'Inactive']]
@@ -9,7 +9,7 @@ const matches: Record<StudentFilter, (student: ResearchStudent) => boolean> = {
 }
 type Row = { student: ResearchStudent; summary: StudentSummary; series: number[] }
 
-export function StudentsSection({ roster, days, filter, onFilter, onNavigate }: { roster: ResearchStudents; days: number; filter: StudentFilter; onFilter: (filter: StudentFilter) => void; onNavigate: Navigate }) {
+export function StudentsSection({ roster, days, attempts, filter, onFilter, onNavigate }: { roster: ResearchStudents; days: number; attempts?: Map<string, AttemptScore>; filter: StudentFilter; onFilter: (filter: StudentFilter) => void; onNavigate: Navigate }) {
   const [search, setSearch] = useState('')
   const rows = useMemo(() => {
     const dates = windowDates(days)
@@ -27,12 +27,13 @@ export function StudentsSection({ roster, days, filter, onFilter, onNavigate }: 
     { key: 'minutes', label: 'Active time', align: 'right', sort: row => row.student.minutes, render: row => row.student.minutes ? duration(row.student.minutes) : '—' },
     { key: 'activity', label: `Last ${days} days`, render: row => <Spark values={row.series} /> },
     { key: 'topics', label: 'Topics done', align: 'right', sort: row => row.summary.completed, render: row => <span className="analytics-fraction">{number.format(row.summary.completed)}<span> of {number.format(row.summary.assigned)}</span></span> },
+    ...(attempts ? [{ key: 'attempt', label: 'Attempt score', align: 'right', sort: (row: Row) => attempts.get(row.student.id)?.percent ?? null, render: (row: Row) => <span title={attemptNote(attempts.get(row.student.id))}>{percent(attempts.get(row.student.id)?.percent)}</span> } satisfies Column<Row>] : []),
     { key: 'score', label: 'Mean score', align: 'right', sort: row => row.summary.score, render: row => percent(row.summary.score) },
     { key: 'gap', label: 'Calibration', align: 'right', sort: row => row.summary.gap, render: row => signed(row.summary.gap) },
     { key: 'spend', label: 'AI spend', align: 'right', sort: row => row.student.aiCalls ? Number(row.student.aiCost ?? 0) : null, render: row => row.student.aiCalls ? money(row.student.aiCost) : '—' },
   ]
   return <section className="analytics-section" aria-labelledby="students-title">
-    <header className="analytics-section-header"><div><h2 id="students-title">Students</h2><p className="analytics-section-note">Consented students. Activity covers the last {days} days; topics and scores are all time. Calibration is expected minus actual score.</p></div></header>
+    <header className="analytics-section-header"><div><h2 id="students-title">Students</h2><p className="analytics-section-note">Consented students. Activity covers the last {days} days; topics and scores are all time. Calibration is expected minus actual score. Attempt score is credit on the rubric items a student has answered: 1 correct, ½ fixed or partly correct, 0 incorrect.</p></div></header>
     <div className="analytics-toolbar">
       <label className="analytics-search"><span className="credit-sr-only">Search students</span><input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search by name, email or course" /></label>
       <Switch label="Activity in this period" value={filter} onChange={onFilter} options={filters} />
@@ -67,7 +68,7 @@ function TopicDetail({ topic }: { topic: StudentTopic }) {
   </div>
 }
 
-export function StudentDetail({ student, modules, days, onNavigate }: { student: ResearchStudent; modules: ResearchModule[]; days: number; onNavigate: Navigate }) {
+export function StudentDetail({ student, modules, days, attempts, onNavigate }: { student: ResearchStudent; modules: ResearchModule[]; days: number; attempts?: AttemptScore; onNavigate: Navigate }) {
   const [metric, setMetric] = useState<'minutes' | 'events'>('minutes')
   const [copied, setCopied] = useState(false)
   const summary = summarize(student, modules)
@@ -100,6 +101,7 @@ export function StudentDetail({ student, modules, days, onNavigate }: { student:
       { label: 'Active days', value: number.format(student.activeDays), note: `Last ${days} days · ${number.format(student.totalDays)} all time` },
       { label: 'Active time', value: duration(student.minutes), note: `Last ${days} days · ${duration(student.totalMinutes)} all time` },
       { label: 'Topics completed', value: `${number.format(summary.completed)} of ${number.format(summary.assigned)}`, note: `${number.format(summary.started)} started` },
+      { label: 'Attempt score', value: percent(attempts?.percent), note: attemptNote(attempts) },
       { label: 'Mean score', value: percent(summary.score), note: summary.expected === null ? 'No expected scores' : `Expected ${percent(summary.expected)}` },
       { label: 'Calibration gap', value: signed(summary.gap), note: summary.gap === null ? 'Expected minus actual' : summary.gap > 0 ? 'Overconfident on average' : summary.gap < 0 ? 'Underconfident on average' : 'Accurate on average' },
       { label: 'AI spend', value: student.aiCalls ? money(student.aiCost) : '—', note: `${number.format(student.aiCalls)} AI calls · ${days} days` },

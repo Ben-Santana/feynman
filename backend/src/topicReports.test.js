@@ -2,7 +2,7 @@ import test from 'node:test';
 import { primaryInstructions } from './evaluatorPrimary.js';
 import { leanInstructions } from './refinedEvaluator.js';
 import assert from 'node:assert/strict';
-import { goalProof, itemScore, scoreJudgment, statedMistake, openSkippedGoals, assessmentPayload, buildTopicReport, researchCsv, csv, eventKey } from './topicReports.js';
+import { attemptCredit, attemptSummary, goalProof, itemScore, scoreJudgment, statedMistake, openSkippedGoals, assessmentPayload, buildTopicReport, researchCsv, csv, eventKey } from './topicReports.js';
 import { createEvaluationContext, taskDefinition } from './evaluatorContracts.js';
 import { primaryAssessmentTool, normalizePrimaryAssessment } from './evaluatorPrimary.js';
 
@@ -207,4 +207,17 @@ test('replies to the focused item are saved for proof, and research exports leav
   const report = buildTopicReport(context([e]), 'session', 'early');
   assert.deepEqual(report.goals[0].proof.attempts, ['I think it is a force?']);
   assert.ok(!researchCsv([{ report, id: 'snapshot', createdAt: 'now' }], 'criteria', { includeIncomplete: true }).includes('a force'));
+});
+
+test('attempt scores count correct as 1, fixed or partial as 0.5, incorrect as 0, and leave out unanswered items', () => {
+  assert.equal(attemptCredit({ status: 'demonstrated', score: 1 }), 1);
+  assert.equal(attemptCredit({ status: 'demonstrated', score: 0.5 }), 0.5);
+  assert.equal(attemptCredit({ status: 'partial', score: null }), 0.5);
+  assert.equal(attemptCredit({ status: 'needs_work', score: null }), 0);
+  assert.equal(attemptCredit({ status: 'skipped', score: 0, proof: { mistake: { reason: 'wrong unit' } } }), 0, 'a wrong answer before a skip still counts');
+  assert.equal(attemptCredit({ status: 'skipped', score: 0, proof: { mistake: null } }), null);
+  assert.equal(attemptCredit({ status: 'not_assessed', score: null }), null);
+  const report = buildTopicReport(context([event([judgment(), judgment({ criterionId: 'criterion_2', status: 'flawed', result: 'incorrect', reasoning: 'flawed' })])]), 'session', 'early');
+  assert.deepEqual(attemptSummary(report.goals), { attempted: 2, earned: 1 });
+  assert.deepEqual(attemptSummary(buildTopicReport(context([]), 'session', 'early').goals), { attempted: 0, earned: 0 });
 });

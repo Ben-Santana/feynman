@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { priorExposureOptions, ratingScale, type ResearchAnalytics, type ResearchStudent, type ResearchStudents } from '../research'
-import { addDays, ago, BarChart, DataTable, dayLabel, duration, fullDate, mean, Meter, number, PageLink, percent, share, signed, Stats, studentPath, Switch, topicPath, topicRollups, useWidth, type Column, type Navigate } from './analyticsShared'
+import { priorExposureOptions, ratingScale, type ResearchAnalytics, type ResearchCourse, type ResearchStudent, type ResearchStudents } from '../research'
+import { addDays, ago, BarChart, DataTable, dayLabel, duration, fullDate, mean, Meter, number, PageLink, percent, share, signed, Stats, studentPath, Switch, topicPath, topicRollups, useWidth, type Column, type CourseAttempts, type Navigate } from './analyticsShared'
 
 export type StudentFilter = 'all' | 'active' | 'returning' | 'inactive'
 
@@ -41,8 +41,27 @@ function Retention({ cohorts, students, onNavigate }: { cohorts: ResearchAnalyti
   </>
 }
 
-export function OverviewSection({ data, roster, days, course, onNavigate, onStudents }: {
-  data: ResearchAnalytics; roster: ResearchStudents | null; days: number; course: string; onNavigate: Navigate; onStudents: (filter: StudentFilter) => void
+function AttemptsByCourse({ rows, courses, students, error, onNavigate }: { rows?: CourseAttempts[]; courses: ResearchCourse[]; students?: ResearchStudent[]; error: string; onNavigate: Navigate }) {
+  const [open, setOpen] = useState<string | null>(null)
+  if (error) return <p className="credit-empty">{error}</p>
+  if (!rows) return <p className="credit-loading" role="status">Loading attempt scores…</p>
+  if (!rows.length) return <p className="credit-empty">Scores appear once a student answers a rubric item.</p>
+  const name = (id: string) => courses.find(item => item.id === id)?.name || 'Unnamed course'
+  const sorted = [...rows].sort((a, b) => name(a.id).localeCompare(name(b.id)))
+  const picked = sorted.find(row => row.id === open)
+  return <><ul className="credit-feature-bars">{sorted.map(row => <li key={row.id}>
+    <div><button type="button" className="analytics-link" aria-expanded={open === row.id} onClick={() => setOpen(open === row.id ? null : row.id)}>{name(row.id)}</button><strong>{percent(row.average)}</strong></div>
+    <Meter value={row.average} label={name(row.id)} text={`Average attempt score ${percent(row.average)}`} />
+    <div className="credit-row-meta"><span>{number.format(row.students.length)} {row.students.length === 1 ? 'student' : 'students'} with attempted items</span></div>
+  </li>)}</ul>
+    {picked && <Drilldown title={`${name(picked.id)} · ${number.format(picked.students.length)} ${picked.students.length === 1 ? 'student' : 'students'}`} onClose={() => setOpen(null)}>
+      <People rows={[...picked.students].sort((a, b) => b.score.percent! - a.score.percent!).flatMap(row => { const student = students?.find(item => item.id === row.id); return student ? [{ student, value: `${percent(row.score.percent)} · ${row.score.attempted} items` }] : [] })} onNavigate={onNavigate} empty="No students." />
+    </Drilldown>}
+  </>
+}
+
+export function OverviewSection({ data, roster, days, course, courses, attempts, attemptsError, onNavigate, onStudents }: {
+  data: ResearchAnalytics; roster: ResearchStudents | null; days: number; course: string; courses: ResearchCourse[]; attempts?: CourseAttempts[]; attemptsError: string; onNavigate: Navigate; onStudents: (filter: StudentFilter) => void
 }) {
   const [metric, setMetric] = useState<'students' | 'minutes'>('students')
   const [day, setDay] = useState<string | null>(null)
@@ -80,6 +99,9 @@ export function OverviewSection({ data, roster, days, course, onNavigate, onStud
         {ranked.length > 7 && <button type="button" className="credit-show-all" onClick={() => onStudents(list)}>View all {number.format(ranked.length)}</button>}
       </section>}
     </div>
+    <section className="credit-panel analytics-ranked"><header><h3>Attempt score by course</h3><span>Average of each student's credit on items they answered · 1 correct, ½ fixed or partly correct, 0 incorrect · all time</span></header>
+      <AttemptsByCourse rows={attempts} courses={courses} students={students} error={attemptsError} onNavigate={onNavigate} />
+    </section>
     <div className={roster ? 'analytics-split' : undefined}>
       <section className="credit-panel"><header><h3>Weekly retention</h3><span>Share of each cohort active N weeks after their first week · last 8 cohorts</span></header><Retention cohorts={e.cohorts} students={students} onNavigate={onNavigate} /></section>
       {roster && <section className="credit-panel analytics-ranked"><header><h3>Topic progress</h3><span>Completed of enrolled</span></header>

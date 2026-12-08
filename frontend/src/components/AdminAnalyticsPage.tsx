@@ -8,8 +8,8 @@ import { SalgSurveySection } from './AdminSalgSurveyPage'
 import { OverviewSection, PreTopicSection, type StudentFilter } from './AnalyticsResearch'
 import { StudentDetail, StudentsSection } from './AnalyticsStudents'
 import { TopicDetail, TopicsSection } from './AnalyticsTopics'
-import { PageLink, topicRollups } from './analyticsShared'
-import { analyticsDetail, analyticsTabs, loadResearchAnalytics, loadResearchCourses, loadResearchStudents, type ResearchCourse } from '../research'
+import { courseAttemptScores, PageLink, studentAttemptScores, topicRollups } from './analyticsShared'
+import { analyticsDetail, analyticsTabs, loadAttemptScores, loadResearchAnalytics, loadResearchCourses, loadResearchStudents, type ResearchCourse } from '../research'
 
 type Metric = 'cost' | 'tokens'
 type UsageRow = { name: string; cost: number | null; tokens: number; calls: number }
@@ -175,6 +175,10 @@ export function AdminAnalyticsPage({ page, onNavigate }: { page: string; onNavig
   const key = `${days}:${course}:${version}`
   const analytics = useLoad(key, loads, () => loadResearchAnalytics(days, course))
   const roster = useLoad(key, loads, () => loadResearchStudents(days, course))
+  // Not tied to the date range: it covers every attempt so far.
+  const attempts = useLoad(`${course}:${version}`, loads, () => loadAttemptScores(course))
+  const attemptScores = useMemo(() => attempts.data ? studentAttemptScores(attempts.data) : undefined, [attempts.data])
+  const courseScores = useMemo(() => attempts.data ? courseAttemptScores(attempts.data) : undefined, [attempts.data])
   const rollups = useMemo(() => roster.data ? topicRollups(roster.data.students, roster.data.modules) : [], [roster.data])
   const loading = (label: string) => <p className="credit-loading" role="status">Loading {label}…</p>
   const failed = (message: string) => <p role="alert" className="admin-error">{message}</p>
@@ -189,16 +193,16 @@ export function AdminAnalyticsPage({ page, onNavigate }: { page: string; onNavig
     const student = detail?.kind === 'students' ? roster.data?.students.find(item => item.id === detail.id) : undefined
     const topic = detail?.kind === 'topics' ? rollups.find(item => item.id === detail.id) : undefined
     content = roster.error ? failed(roster.error) : !roster.data ? loading(tab.endsWith('students') ? 'students' : 'topics')
-      : detail?.kind === 'students' ? student ? <StudentDetail key={student.id} student={student} modules={roster.data.modules} days={days} onNavigate={onNavigate} /> : missing('student', '/admin/analytics/students', 'students')
+      : detail?.kind === 'students' ? student ? <StudentDetail key={student.id} student={student} modules={roster.data.modules} days={days} attempts={attemptScores?.get(student.id)} onNavigate={onNavigate} /> : missing('student', '/admin/analytics/students', 'students')
       : detail?.kind === 'topics' ? topic ? <TopicDetail key={topic.id} topic={topic} onNavigate={onNavigate} /> : missing('topic', '/admin/analytics/topics', 'topics')
-      : tab === '/admin/analytics/students' ? <StudentsSection roster={roster.data} days={days} filter={filter} onFilter={setFilter} onNavigate={onNavigate} />
+      : tab === '/admin/analytics/students' ? <StudentsSection roster={roster.data} days={days} attempts={attemptScores} filter={filter} onFilter={setFilter} onNavigate={onNavigate} />
       : <TopicsSection roster={roster.data} onNavigate={onNavigate} />
   } else {
     // Totals still show when student details cannot load.
     content = analytics.error ? failed(analytics.error) : !analytics.data || roster.loading ? loading(tab === '/admin/analytics' ? 'engagement' : 'pre-topic answers') : <>
       {roster.error && <p className="analytics-notice" role="status">Student and topic details are unavailable: {roster.error}</p>}
       {tab === '/admin/analytics/pre-topic' ? <PreTopicSection data={analytics.data} roster={roster.data} onNavigate={onNavigate} />
-        : <OverviewSection key={key} data={analytics.data} roster={roster.data} days={days} course={course} onNavigate={onNavigate} onStudents={openStudents} />}
+        : <OverviewSection key={key} data={analytics.data} roster={roster.data} days={days} course={course} courses={courses} attempts={courseScores} attemptsError={attempts.error} onNavigate={onNavigate} onStudents={openStudents} />}
     </>
   }
   const updated = loads ? analytics.data?.generatedAt || roster.data?.generatedAt : undefined

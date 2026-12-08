@@ -1,4 +1,4 @@
-import { accountSignal, supabase } from './accounts.ts'
+import { accountFetch, accountSignal, supabase } from './accounts.ts'
 
 export const analyticsTabs = [
   ['/admin/analytics', 'Overview'],
@@ -74,6 +74,16 @@ export type ResearchStudent = {
 export type ResearchModule = { id: string; title: string; courseId: string; course: string; publishedAt: string; concepts: { id: string; name: string }[] }
 export type ResearchStudents = { days: number; generatedAt: string; students: ResearchStudent[]; modules: ResearchModule[] }
 export const loadResearchStudents = (days: number, course: string) => researchRpc<ResearchStudents>('admin_research_students', { window_days: days, target_course: course || null })
+
+// Rubric items each student has attempted in each assigned topic, and the
+// credit earned on them: 1 correct, 0.5 fixed or partly correct, 0 incorrect.
+export type AttemptTopic = { studentId: string; moduleId: string; courseId: string; attempted: number; earned: number }
+export async function loadAttemptScores(course: string) {
+  const response = await accountFetch(`/api/admin/research/attempts${course ? `?course=${encodeURIComponent(course)}` : ''}`)
+  const result = await response.json().catch(() => ({}))
+  if (!response.ok) throw new Error(result.error || 'Could not load attempt scores. Apply the latest database migration and retry.')
+  return result.topics as AttemptTopic[]
+}
 
 export type ResearchCourse = { id: string; name: string }
 export const loadResearchCourses = () => researchRpc<ResearchCourse[]>('admin_research_courses')

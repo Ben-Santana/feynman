@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
-import type { ResearchModule, ResearchStudent, StudentTopic } from '../research'
+import type { AttemptTopic, ResearchModule, ResearchStudent, StudentTopic } from '../research'
 
 export const number = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
 const cents = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
@@ -77,6 +77,32 @@ export function topicRollups(students: ResearchStudent[], modules: ResearchModul
     }
   })
 }
+
+function groupBy<T>(rows: T[], key: (row: T) => string) {
+  const groups = new Map<string, T[]>()
+  for (const row of rows) groups.set(key(row), [...groups.get(key(row)) ?? [], row])
+  return groups
+}
+export type AttemptScore = { attempted: number; earned: number; percent: number | null }
+const attemptScore = (rows: AttemptTopic[]): AttemptScore => {
+  const attempted = rows.reduce((sum, row) => sum + row.attempted, 0), earned = rows.reduce((sum, row) => sum + row.earned, 0)
+  return { attempted, earned, percent: attempted ? earned / attempted * 100 : null }
+}
+// Each student's credit across every item they attempted, pooled over topics.
+export function studentAttemptScores(rows: AttemptTopic[]) {
+  const byStudent = groupBy(rows, row => row.studentId)
+  return new Map([...byStudent].map(([id, items]) => [id, attemptScore(items)]))
+}
+export type CourseAttempts = { id: string; students: { id: string; score: AttemptScore }[]; average: number | null }
+// A course's average is the mean of its students' scores on that course's
+// topics, counting only students who attempted at least one item.
+export function courseAttemptScores(rows: AttemptTopic[]): CourseAttempts[] {
+  return [...groupBy(rows, row => row.courseId)].map(([id, items]) => {
+    const students = [...groupBy(items, row => row.studentId)].map(([student, topics]) => ({ id: student, score: attemptScore(topics) })).filter(row => row.score.attempted > 0)
+    return { id, students, average: mean(students.map(row => row.score.percent!)) }
+  })
+}
+export const attemptNote = (score: AttemptScore | undefined) => score?.attempted ? `${score.earned % 1 ? score.earned.toFixed(1) : score.earned} of ${number.format(score.attempted)} attempted items` : 'No items attempted'
 
 export type Navigate = (path: string) => void
 export const studentPath = (id: string) => `/admin/analytics/students/${id}`

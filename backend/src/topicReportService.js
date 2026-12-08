@@ -1,5 +1,5 @@
 import { AccountError } from './accounts.js';
-import { assessmentPayload, buildTopicReport, openSkippedGoals, eventKey, digest, researchCsv, csv, dataDictionary, levels } from './topicReports.js';
+import { assessmentPayload, attemptSummary, buildTopicReport, openSkippedGoals, eventKey, digest, researchCsv, csv, dataDictionary, levels } from './topicReports.js';
 import { checklistItems } from '../../frontend/src/rubricChecklist.js';
 
 export const validUuid = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
@@ -51,6 +51,13 @@ export function createTopicReportService(getClient) {
       const saved = await rpc('save_topic_report', { actor_id: account.id, target_session: sessionId, expected_watermark: report.watermark, mode: report.finishMode, report_document: report });
       // A snapshot saved earlier at this watermark holds the same evidence but may predate newer report fields.
       return { ...saved, report, snapshots: [{ id: saved.id, createdAt: saved.createdAt, watermark: report.watermark, finishMode: report.finishMode }, ...state.snapshots.filter(s => s.id !== saved.id)] };
+    },
+    async attempts(account, params) {
+      if (account.role !== 'admin') throw new AccountError('Admin access required.', 403);
+      const course = params.get('course') || null;
+      if (course && !validUuid(course)) throw new AccountError('Choose a valid course.', 400);
+      const sessions = await rpc('admin_attempt_sessions', { actor_id: account.id, target_course: course });
+      return { topics: sessions.map(s => ({ studentId: s.studentId, moduleId: s.moduleId, courseId: s.courseId, ...attemptSummary(buildTopicReport({ ...s, events: s.events || [] }, s.sessionId, 'early').goals) })) };
     },
     async export(account, params) {
       if (account.role !== 'admin') throw new AccountError('Admin access required.', 403);

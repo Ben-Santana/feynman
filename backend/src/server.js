@@ -154,6 +154,7 @@ export function createApiServer({ query, hosted = false, env = process.env, prom
           res.setHeader('X-Content-Type-Options', 'nosniff');
           res.writeHead(200); return res.end(file.content);
         }
+        if (url.pathname === '/api/admin/research/attempts' && req.method === 'GET') return send(200, await accountService.topicReports.attempts(account, url.searchParams));
         if (url.pathname === '/api/admin/usage' && req.method === 'GET') return send(200, await accountService.usageAnalytics(account, url.searchParams));
         if (url.pathname === '/api/admin/courses' && req.method === 'GET') return send(200, await accountService.listCourses(account, url.searchParams));
         const courseTarget = /^\/api\/admin\/courses\/([^/]+)$/.exec(url.pathname);

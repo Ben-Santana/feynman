@@ -96,6 +96,7 @@ window.fetch = async (input, init) => {
   if (rpc === 'admin_research_students') return location.search.includes('legacy') ? new Response(JSON.stringify({ code: 'PGRST202', message: 'missing' }), { status: 404, headers: { 'Content-Type': 'application/json' } }) : json(roster(args.window_days, args.target_course || ''))
   if (rpc === 'admin_learning_survey_responses') return json({ responses: [], pending: 0 })
   if (rpc) return json([])
+  if (url.pathname === '/api/admin/research/attempts') { seed = 11; return json({ topics: roster(30, url.searchParams.get('course') || '').students.flatMap(item => item.topics.map(topic => { const attempted = 1 + Math.floor(random() * topic.concepts.length * 3); return { studentId: item.id, moduleId: topic.moduleId, courseId: topic.courseId, attempted, earned: Math.round(attempted * (.3 + random() * .7) * 2) / 2 } })) }) }
   if (url.pathname === '/api/admin/usage') return json(usage(Number(url.searchParams.get('days'))))
   return realFetch(input, init)
 }
