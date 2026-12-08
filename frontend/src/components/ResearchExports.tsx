@@ -42,7 +42,7 @@ export function ResearchExports({ course, courseName, assignments, assignmentsLo
         options={[{ value: '', label: 'All assignments' }, ...assignments.map(item => ({ value: item.id, label: item.title || 'Untitled assignment' }))]} />}
       {assignmentsLoading && <p role="status">Loading assignments…</p>}
       {assignmentsError && <p role="status">{assignmentsError}</p>}
-      <DownloadList items={[{ label: 'Roster mapping', detail: assignment ? 'Participant code, name, email and Feynman grade (0–100) for this assignment.' : 'Participant code, name, email and Feynman grade (0–100) across attempted rubric items in the course.', disabled: needsCourse, run: downloadRoster }]} />
+      <DownloadList items={[{ label: 'Roster mapping', detail: assignment ? 'Participant code, name, email and Feynman grade (0–100) for students with a grade on this assignment.' : 'Participant code, name, email and Feynman grade (0–100) across attempted rubric items in the course.', disabled: needsCourse, run: downloadRoster }]} />
     </details>
   </section>
 }

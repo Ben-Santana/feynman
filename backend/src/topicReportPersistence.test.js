@@ -74,6 +74,9 @@ test('server persistence freezes configuration, deduplicates retries, preserves 
   const blankRoster = await f.service.export(admin, rosterParams);
   assert.match(blankRoster.content, /"participant_code","name","email","feynman_grade"/);
   assert.ok(blankRoster.content.includes(`"${student}@example.com",""\r\n`));
+  const ungradedAssignment = new URLSearchParams(rosterParams);
+  ungradedAssignment.set('module', moduleId);
+  assert.equal((await f.service.export(admin, ungradedAssignment)).content, '"participant_code","name","email","feynman_grade"\r\n');
   const a = await f.service.record(f.account, prepared, f.assessment, { prompt: 'v1', model: 'm1' });
   const b = await f.service.record(f.account, prepared, { ...f.assessment, complete: false }, { prompt: 'v2', model: 'm2' });
   assert.equal(a.payload.goals[0].attempt, 1); assert.equal(a.id, b.id); assert.equal(b.payload.versions.prompt, 'v1'); assert.equal(b.payload.assessment.complete, true);
@@ -130,6 +133,7 @@ test('server persistence freezes configuration, deduplicates retries, preserves 
   const secondSession = await startTopic(f.one, secondModule);
   await f.db.exec('reset role');
   const secondInput = { ...f.input, assignmentSessionId: secondSession.id };
+  assert.equal((await f.service.export(admin, byAssignment)).content, '"participant_code","name","email","feynman_grade"\r\n');
   await f.service.record(f.account, await f.service.prepare(f.account, secondInput), f.assessment, { prompt: 'v1' });
   const assignmentRoster = await f.service.export(admin, byAssignment);
   assert.equal(assignmentRoster.filename, 'physics-energy-review-roster.csv');
