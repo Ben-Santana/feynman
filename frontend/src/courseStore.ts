@@ -1,5 +1,5 @@
 import { validateCourseBannerFile, type CourseBanner } from './courseAppearance'
-import { accountSignal, requireAccount, supabase } from './accounts'
+import { accountFetch, accountSignal, requireAccount, supabase } from './accounts'
 import { canTeachCourses } from './coursePermissions'
 import { COMMUNITY_LIBRARY_ENABLED } from './features'
 import { decodeSession, encodeSession, flushSessionSaves, getSaveStatus, type CloudSession, type SavedSession } from './learningStore'
@@ -22,6 +22,14 @@ export type ModuleProgress = { moduleId: string; sessionId: string; complete: bo
 /** `owner`, `invited`, and `email` describe teachers and are sent only to the course's teachers. */
 export type CoursePerson = { id: string; name: string; role: 'instructor' | 'student'; appearance: CharacterAppearance; owner?: boolean; invited?: boolean; email?: string }
 export type ModuleSession = SavedSession<Concept, Session>
+
+export async function loadCourseAttemptScores(courseId: string, kind: 'student' | 'module', id: string, signal: AbortSignal) {
+  const params = new URLSearchParams({ [kind]: id })
+  const response = await accountFetch(`/api/courses/${encodeURIComponent(courseId)}/attempt-scores?${params}`, { signal })
+  if (!response.ok) throw new Error('Could not load temporary grades.')
+  const { topics }: { topics: { studentId: string; moduleId: string; score: number }[] } = await response.json()
+  return new Map(topics.map(topic => [`${topic.studentId}:${topic.moduleId}`, topic.score]))
+}
 
 async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
   const signal = accountSignal()

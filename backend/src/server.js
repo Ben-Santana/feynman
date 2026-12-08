@@ -87,6 +87,11 @@ export function createApiServer({ query, hosted = false, env = process.env, prom
       const account = await accountService.authenticate(req, { allowPending: (url.pathname === '/api/account' && req.method === 'GET') || consentRoute });
       if (req.method === 'POST' && ['/api/chat', '/api/concepts', '/api/concept-suggestions', '/api/rubric', '/api/teaching-guide'].includes(url.pathname)) await accountService.assertLearningSurvey?.(req, account);
       if (url.pathname === '/api/account' && req.method === 'GET') return send(200, { ...account, hosted });
+      const courseAttemptScores = /^\/api\/courses\/([^/]+)\/attempt-scores$/.exec(url.pathname);
+      if (courseAttemptScores && req.method === 'GET') {
+        res.setHeader('Cache-Control', 'private, no-store');
+        return send(200, await accountService.courseAttempts(req, courseAttemptScores[1], url.searchParams));
+      }
       const studyGuidanceRoute = /^\/api\/sessions\/([^/]+)\/report\/guidance$/.exec(url.pathname);
       if (studyGuidanceRoute && req.method === 'GET') {
         if (!accountService.topicReports) throw new AccountError('Topic reports are not configured.', 503);

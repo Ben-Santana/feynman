@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import type { CourseModule, StudentProgress } from '../courseStore'
+import { loadCourseAttemptScores, type CourseModule, type StudentProgress } from '../courseStore'
 import { formatScore, progressStatus as status, type StudentModuleProgress as Progress } from '../courseScores'
 import { levelIds, targetCount, type Concept } from '../learningFlow'
 import { learningTypes, type LearningType } from '../learningTypes.js'
@@ -55,24 +55,37 @@ export function CourseProgressDialog({ selection, modules, students, onClose }: 
   const dialog = useRef<HTMLDialogElement>(null)
   const [view, setView] = useState<'students' | 'rubric'>('students')
   const [detail, setDetail] = useState<{ moduleId: string; studentId: string } | null>(null)
+  const [attempts, setAttempts] = useState<{ scores?: Map<string, number>; error?: boolean }>({})
   const student = selection.kind === 'student' ? students.find(value => value.studentId === selection.id) : undefined
   const module = selection.kind === 'module' ? modules.find(value => value.id === selection.id && value.published_at) : undefined
   const published = modules.filter(value => value.published_at)
   const enrolled = students.filter(value => value.status === 'enrolled')
   useEffect(() => { const element = dialog.current; element?.showModal(); return () => element?.close() }, [])
+  useEffect(() => {
+    const controller = new AbortController()
+    loadCourseAttemptScores(selection.courseId, selection.kind, selection.id, controller.signal)
+      .then(scores => { if (!controller.signal.aborted) setAttempts({ scores }) })
+      .catch(() => { if (!controller.signal.aborted) setAttempts({ error: true }) })
+    return () => controller.abort()
+  }, [selection.courseId, selection.kind, selection.id])
+  function topicProgress(student: StudentProgress | undefined, moduleId: string | undefined) {
+    const progress = student?.modules.find(value => value.moduleId === moduleId)
+    return progress && { ...progress, temporaryScore: attempts.scores?.get(`${student?.studentId}:${moduleId}`) }
+  }
   const completeCount = student ? student.modules.filter(value => status(value) === 'Complete').length : enrolled.filter(value => status(value.modules.find(progress => progress.moduleId === module?.id)) === 'Complete').length
   function close() { dialog.current?.close(); onClose() }
   const detailStudent = detail && students.find(value => value.studentId === detail.studentId)
   const detailModule = detail && modules.find(value => value.id === detail.moduleId)
-  const detailProgress = detailStudent?.modules.find(value => value.moduleId === detail?.moduleId)
+  const detailProgress = topicProgress(detailStudent || undefined, detail?.moduleId)
   return <dialog ref={dialog} className="course-edit-dialog course-progress-dialog" aria-labelledby="course-progress-title" onCancel={event => { event.preventDefault(); if (detail) setDetail(null); else close() }}>
     <div className="course-edit-heading">{detail ? <div className="course-progress-crumb"><button type="button" className="course-progress-back" onClick={() => setDetail(null)}><span aria-hidden="true">‹</span> {student ? 'All topics' : 'All students'}</button><h2 id="course-progress-title">{student ? detailModule?.title : detailStudent?.name}</h2><p>{student ? student.name : detailModule?.title} · {statusLabel(detailProgress)}</p></div> : <h2 id="course-progress-title">{student?.name ?? module?.title}</h2>}<button type="button" className="course-dialog-close" aria-label="Close progress" onClick={close} autoFocus><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button></div>
+    {attempts.error && <p role="status" className="course-progress-meta">Could not load temporary grades.</p>}
     {detail && detailStudent && detailModule ? <StudentTopicDetail key={`${detail.moduleId}:${detail.studentId}`} courseId={selection.courseId} moduleId={detail.moduleId} studentId={detail.studentId} studentName={detailStudent.name} topicTitle={detailModule.title || 'Untitled topic'} />
     : student ? <>
       <p className="course-progress-meta">{student.email}</p>
       {student.status === 'enrolled' ? <><p className="course-progress-total">{completeCount} / {published.length} topics complete</p>
         <div className="course-progress-list">{published.map(value => {
-          const progress = student.modules.find(item => item.moduleId === value.id)
+          const progress = topicProgress(student, value.id)
           return <ProgressCard key={value.id} heading={<h3>{value.title}</h3>} progress={progress} onOpen={() => setDetail({ moduleId: value.id, studentId: student.studentId })} />
         })}</div>{!published.length && <p>No published topics yet.</p>}
       </> : <p>{student.status === 'pending' ? 'Pending approval' : 'Request rejected'}</p>}
@@ -80,7 +93,7 @@ export function CourseProgressDialog({ selection, modules, students, onClose }: 
       <div className="course-progress-tabs" role="group" aria-label="Topic details"><button type="button" aria-pressed={view === 'students'} onClick={() => setView('students')}>Student progress</button><button type="button" aria-pressed={view === 'rubric'} onClick={() => setView('rubric')}>Rubric</button></div>
       {view === 'rubric' ? <ModuleRubric module={module} /> : <><p className="course-progress-total">{completeCount} / {enrolled.length} students complete</p>
         <div className="course-progress-list">{enrolled.map(value => {
-          const progress = value.modules.find(item => item.moduleId === module.id)
+          const progress = topicProgress(value, module.id)
           return <ProgressCard key={value.studentId} heading={<div><h3>{value.name}</h3><p>{value.email}</p></div>} progress={progress} onOpen={() => setDetail({ moduleId: module.id, studentId: value.studentId })} />
         })}</div>{!enrolled.length && <p>No enrolled students yet.</p>}
       </>}

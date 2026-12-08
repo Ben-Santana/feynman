@@ -61,8 +61,14 @@ export function createAccountService(env = process.env, clientFactory = createCl
     if (error) throw new AccountError(error.code === '42501' ? 'Admin access required.' : 'Could not load instructor applications.', error.code === '42501' ? 403 : 503);
     return data;
   }
+  const topicReports = createTopicReportService(adminClient);
   return {
-    topicReports: createTopicReportService(adminClient),
+    topicReports,
+    courseAttempts(req, course, params) {
+      requireConfig();
+      const client = clientFactory(url, key, { ...options, global: { headers: { Authorization: req.headers.authorization } } });
+      return topicReports.courseAttempts(client, course, params);
+    },
     async getClaudeModel() {
       const { data, error } = await adminClient().from('ai_model_settings').select('model').eq('singleton', true).maybeSingle();
       if (error) throw new AccountError('Could not load the Claude model setting.', 503);

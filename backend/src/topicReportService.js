@@ -1,5 +1,5 @@
 import { AccountError } from './accounts.js';
-import { assessmentPayload, attemptSummaryFromHistory, buildTopicReport, openSkippedGoals, eventKey, digest, researchCsv, csv, dataDictionary, levels } from './topicReports.js';
+import { assessmentPayload, attemptSummaryFromHistory, buildTopicReport, openSkippedGoals, eventKey, digest, researchCsv, csv, dataDictionary, levels, statedMistake } from './topicReports.js';
 import { checklistItems } from '../../frontend/src/rubricChecklist.js';
 
 export const validUuid = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
@@ -12,6 +12,40 @@ export function createTopicReportService(getClient) {
   async function context(account, sessionId) {
     if (!validUuid(sessionId)) throw new AccountError('Choose a valid session.', 400);
     return rpc('topic_score_context', { actor_id: account.id, target_session: sessionId });
+  }
+  async function attemptTopics(account, course) {
+    const sessions = await rpc('admin_attempt_sessions', { actor_id: account.id, target_course: course });
+    return sessions.map(s => ({ studentId: s.studentId, moduleId: s.moduleId, courseId: s.courseId, ...attemptSummaryFromHistory(s.goals || []) }));
+  }
+  async function rows(query) {
+    const results = [];
+    const pageSize = 100;
+    for (let offset = 0;; offset += pageSize) {
+      const { data, error } = await query().range(offset, offset + pageSize - 1);
+      if (error) throw new AccountError('Could not load Feynman grades. Please retry.', 503);
+      results.push(...data);
+      if (data.length < pageSize) return results;
+    }
+  }
+  async function rosterGrades(account, course) {
+    const totals = new Map();
+    for (const { studentId, attempted, earned } of await attemptTopics(account, course)) {
+      const total = totals.get(studentId) ?? { attempted: 0, earned: 0 };
+      total.attempted += attempted;
+      total.earned += earned;
+      totals.set(studentId, total);
+    }
+    const graded = [...totals].filter(([, score]) => score.attempted > 0).map(([id]) => id);
+    const grades = new Map();
+    for (let start = 0; start < graded.length; start += 100) {
+      const { data, error } = await getClient().from('research_participants').select('student_id,research_code').in('student_id', graded.slice(start, start + 100));
+      if (error) throw new AccountError('Could not match Feynman grades to the roster. Please retry.', 503);
+      for (const { student_id, research_code } of data) {
+        const { earned, attempted } = totals.get(student_id);
+        grades.set(research_code, 100 * earned / attempted);
+      }
+    }
+    return grades;
   }
   return {
     async prepare(account, input) {
@@ -56,8 +90,48 @@ export function createTopicReportService(getClient) {
       if (account.role !== 'admin') throw new AccountError('Admin access required.', 403);
       const course = params.get('course') || null;
       if (course && !validUuid(course)) throw new AccountError('Choose a valid course.', 400);
-      const sessions = await rpc('admin_attempt_sessions', { actor_id: account.id, target_course: course });
-      return { topics: sessions.map(s => ({ studentId: s.studentId, moduleId: s.moduleId, courseId: s.courseId, ...attemptSummaryFromHistory(s.goals || []) })) };
+      return { topics: await attemptTopics(account, course) };
+    },
+    async courseAttempts(userClient, course, params) {
+      const student = params.get('student'), module = params.get('module');
+      if (!validUuid(course) || Number(Boolean(student)) + Number(Boolean(module)) !== 1 || !validUuid(student || module)) {
+        throw new AccountError('Choose a valid course and student or topic.', 400);
+      }
+      // The existing progress RPC authorizes the signed-in teacher and supplies
+      // the enrolled students and published topics this teacher can see.
+      const { data: progress, error } = await userClient.rpc('course_progress', { target_course: course });
+      if (error) throw new AccountError(error.code === '42501' ? 'Instructor access required.' : 'Could not load course progress. Please retry.', error.code === '42501' ? 403 : 503);
+      const allowed = new Set(progress.filter(row => row.status === 'enrolled' && (!student || row.studentId === student))
+        .flatMap(row => row.modules.filter(topic => topic.started && (!module || topic.moduleId === module)).map(topic => `${row.studentId}:${topic.moduleId}`)));
+      if (!allowed.size) return { topics: [] };
+      const client = getClient();
+      const assignments = (await rows(() => {
+        const query = client.from('course_assignments').select('student_id,module_id,session_id,course_modules!inner(course_id)')
+          .eq('course_modules.course_id', course).order('student_id').order('module_id');
+        return student ? query.eq('student_id', student) : query.eq('module_id', module);
+      })).filter(row => allowed.has(`${row.student_id}:${row.module_id}`));
+      const topics = [];
+      for (let start = 0; start < assignments.length; start += 50) {
+        const batch = assignments.slice(start, start + 50);
+        const histories = new Map(batch.map(row => [row.session_id, { studentId: row.student_id, goals: [] }]));
+        const events = await rows(() => client.from('topic_assessment_events')
+          .select('student_id,session_id,goals:payload->goals,judgments:payload->assessment->refined->judgments')
+          .in('session_id', [...histories.keys()]).order('sequence'));
+        for (const event of events) {
+          const history = histories.get(event.session_id);
+          if (!history || history.studentId !== event.student_id) continue;
+          const judgments = new Map((event.judgments ?? []).map(judgment => [judgment.criterionId, judgment]));
+          for (const [index, goal] of (event.goals ?? []).entries()) {
+            const { id, status } = goal;
+            history.goals.push({ id, status, mistake: goal.mistake ?? statedMistake(goal, judgments.get(`criterion_${index + 1}`)) });
+          }
+        }
+        for (const { student_id, module_id, session_id } of batch) {
+          const { attempted, earned } = attemptSummaryFromHistory(histories.get(session_id).goals);
+          if (attempted) topics.push({ studentId: student_id, moduleId: module_id, score: 100 * earned / attempted });
+        }
+      }
+      return { topics };
     },
     async export(account, params) {
       if (account.role !== 'admin') throw new AccountError('Admin access required.', 403);
@@ -67,8 +141,13 @@ export function createTopicReportService(getClient) {
       const course = params.get('course');
       if (!validUuid(course)) throw new AccountError('Enter a course ID.', 400);
       const snapshots = await rpc('topic_research_export', { actor_id: account.id, target_course: course, roster: kind === 'roster' });
-      const content = kind === 'roster' ? csv(snapshots.map(p => ({ participant_code: p.researchCode, name: p.name, email: p.email, feynman_grade: p.feynmanGrade })), ['participant_code', 'name', 'email', 'feynman_grade'])
-        : researchCsv(snapshots, kind, { includeIncomplete: params.get('includeIncomplete') === '1', history: params.get('history') === '1' });
+      let content;
+      if (kind === 'roster') {
+        const grades = snapshots.length ? await rosterGrades(account, course) : new Map();
+        content = csv(snapshots.map(p => ({ participant_code: p.researchCode, name: p.name, email: p.email, feynman_grade: grades.get(p.researchCode) })), ['participant_code', 'name', 'email', 'feynman_grade']);
+      } else {
+        content = researchCsv(snapshots, kind, { includeIncomplete: params.get('includeIncomplete') === '1', history: params.get('history') === '1' });
+      }
       return { content, type: 'text/csv; charset=utf-8', filename: `feynman-${kind}.csv` };
     },
   };

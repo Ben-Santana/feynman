@@ -27,12 +27,41 @@ async function fixture(t) {
       const data = await f.one(`select public.${name}(${keys.map((key, i) => `${key} => $${i + 1}`).join(',')}) as data`, Object.values(args));
       return { data: data.data };
     } catch (error) { return { error }; }
+  }, from(table) {
+    const queries = {
+      research_participants: ['select student_id,research_code from public.research_participants', {}],
+      course_assignments: ['select a.student_id,a.module_id,a.session_id from public.course_assignments a join public.course_modules m on m.id=a.module_id', { 'course_modules.course_id': 'm.course_id', student_id: 'a.student_id', module_id: 'a.module_id' }],
+      topic_assessment_events: ["select student_id,session_id,payload->'goals' as goals,payload->'assessment'->'refined'->'judgments' as judgments from public.topic_assessment_events", {}],
+    };
+    const [base, columns] = queries[table];
+    const conditions = [], values = [], order = [];
+    async function read(offset, end) {
+      const where = conditions.length ? ' where ' + conditions.join(' and ') : '';
+      const sort = order.length ? ' order by ' + order.join(',') : '';
+      const limit = offset === undefined ? '' : ` limit ${end - offset + 1} offset ${offset}`;
+      return { data: (await f.db.query(base + where + sort + limit, values)).rows };
+    }
+    return {
+      select() { return this; },
+      eq(column, value) { values.push(value); conditions.push(`${columns[column] || column} = $${values.length}`); return this; },
+      in(column, value) { values.push(value); conditions.push(`${column} = any($${values.length}::uuid[])`); return this; },
+      order(column) { order.push(columns[column] || column); return this; },
+      range: read,
+      then(resolve, reject) { return read().then(resolve, reject); },
+    };
   } };
+  function userClient(user) {
+    return { async rpc(name, params) {
+      await f.as(user);
+      try { return await client.rpc(name, params); }
+      finally { await f.db.exec('reset role'); }
+    } };
+  }
   const service = createTopicReportService(() => client);
   const input = { assignmentSessionId: session.id, assignmentConceptId: 'energy', level: 'remember', messages: [{ role: 'assistant', content: 'Define energy and name its unit.' }, { role: 'user', content: 'Energy is the capacity to do work. Its unit is the joule.' }] };
   const account = { id: student, role: 'student' };
   const assessment = { complete: true, criteria: ['Define energy.', 'Name its unit.'].map(aspect => ({ aspect, status: 'supported', evidence: [{ messageIndex: 1, quote: input.messages[1].content }] })), task: { status: 'supported' }, refined: { evaluatorVersion: 'test', judgments: [1,2].map(i => ({ criterionId: `criterion_${i}`, status: 'supported', result: 'correct', reasoning: 'valid', opportunity: 'fair', reason: 'Correct answer.', abstentionReason: '', observations: [{ messageId: 'u', messageIndex: 1, quote: input.messages[1].content, assistance: 'none' }], contradictions: [], blockers: [] })) } };
-  return { ...f, course, session, service, input, account, assessment };
+  return { ...f, course, session, service, input, account, assessment, userClient };
 }
 
 test('server persistence freezes configuration, deduplicates retries, preserves snapshots and checks watermark', async t => {
@@ -73,10 +102,16 @@ test('server persistence freezes configuration, deduplicates retries, preserves 
   const expectedGrade = 100 * attempt.earned / attempt.attempted;
   assert.equal(expectedGrade, 50);
   assert.ok(roster.content.includes(`"${student}@example.com","${expectedGrade}"\r\n`));
-  await f.as(instructor);
-  const { progress } = await f.one('select public.course_progress($1) as progress', [f.course.id]);
-  assert.equal(progress[0].modules[0].temporaryScore, expectedGrade);
+  const teacher = f.userClient(instructor);
+  const progressParams = new URLSearchParams({ student });
+  const { topics } = await f.service.courseAttempts(teacher, f.course.id, progressParams);
+  assert.deepEqual(topics, [{ studentId: student, moduleId, score: expectedGrade }]);
+  const byModule = await f.service.courseAttempts(teacher, f.course.id, new URLSearchParams({ module: moduleId }));
+  assert.deepEqual(byModule.topics, topics);
+  const { data: progress } = await teacher.rpc('course_progress', { target_course: f.course.id });
   assert.equal(progress[0].modules[0].score, 100);
+  assert.equal(progress[0].modules[0].temporaryScore, undefined, 'the existing database schema is sufficient');
+  await assert.rejects(f.service.courseAttempts(f.userClient(student), f.course.id, progressParams), error => error.status === 403);
 });
 
 test('a completed topic awards 100 points once, even after a restart', async t => {
