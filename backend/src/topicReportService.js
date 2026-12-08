@@ -155,7 +155,8 @@ export function createTopicReportService(getClient) {
         const roster = await rpc('topic_research_export', { ...scope, roster: true });
         const grades = roster.length ? await rosterGrades(account, course, module) : new Map();
         const participants = assignment ? roster.filter(p => grades.has(p.researchCode)) : roster;
-        const content = csv(participants.map(p => ({ participant_code: p.researchCode, name: p.name, email: p.email, feynman_grade: grades.get(p.researchCode) })), ['participant_code', 'name', 'email', 'feynman_grade']);
+        const columns = assignment ? ['email', 'feynman_grade', 'participant_code', 'name'] : ['participant_code', 'name', 'email', 'feynman_grade'];
+        const content = csv(participants.map(p => ({ participant_code: p.researchCode, name: p.name, email: p.email, feynman_grade: grades.get(p.researchCode) })), columns);
         const courseName = filenamePart(details.course.name, 'course');
         const assignmentName = assignment ? `-${filenamePart(assignment.title || '', 'assignment')}` : '';
         return { content, type: 'text/csv; charset=utf-8', filename: `${courseName}${assignmentName}-roster.csv` };
