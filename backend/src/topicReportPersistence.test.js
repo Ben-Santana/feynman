@@ -108,10 +108,13 @@ test('server persistence freezes configuration, deduplicates retries, preserves 
   assert.deepEqual(topics, [{ studentId: student, moduleId, score: expectedGrade }]);
   const byModule = await f.service.courseAttempts(teacher, f.course.id, new URLSearchParams({ module: moduleId }));
   assert.deepEqual(byModule.topics, topics);
+  const allAssignments = await f.service.courseAttempts(teacher, f.course.id, new URLSearchParams());
+  assert.deepEqual(allAssignments.topics, topics);
   const { data: progress } = await teacher.rpc('course_progress', { target_course: f.course.id });
   assert.equal(progress[0].modules[0].score, 100);
   assert.equal(progress[0].modules[0].temporaryScore, undefined, 'the existing database schema is sufficient');
   await assert.rejects(f.service.courseAttempts(f.userClient(student), f.course.id, progressParams), error => error.status === 403);
+  await assert.rejects(f.service.courseAttempts(f.userClient(student), f.course.id, new URLSearchParams()), error => error.status === 403);
 });
 
 test('a completed topic awards 100 points once, even after a restart', async t => {

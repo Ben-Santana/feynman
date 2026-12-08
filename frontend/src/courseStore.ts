@@ -23,9 +23,9 @@ export type ModuleProgress = { moduleId: string; sessionId: string; complete: bo
 export type CoursePerson = { id: string; name: string; role: 'instructor' | 'student'; appearance: CharacterAppearance; owner?: boolean; invited?: boolean; email?: string }
 export type ModuleSession = SavedSession<Concept, Session>
 
-export async function loadCourseAttemptScores(courseId: string, kind: 'student' | 'module', id: string, signal: AbortSignal) {
-  const params = new URLSearchParams({ [kind]: id })
-  const response = await accountFetch(`/api/courses/${encodeURIComponent(courseId)}/attempt-scores?${params}`, { signal })
+export async function loadCourseAttemptScores(courseId: string, signal: AbortSignal, selection?: { kind: 'student' | 'module'; id: string }) {
+  const query = selection ? `?${new URLSearchParams({ [selection.kind]: selection.id })}` : ''
+  const response = await accountFetch(`/api/courses/${encodeURIComponent(courseId)}/attempt-scores${query}`, { signal })
   if (!response.ok) throw new Error('Could not load temporary grades.')
   const { topics }: { topics: { studentId: string; moduleId: string; score: number }[] } = await response.json()
   return new Map(topics.map(topic => [`${topic.studentId}:${topic.moduleId}`, topic.score]))

@@ -94,7 +94,7 @@ export function createTopicReportService(getClient) {
     },
     async courseAttempts(userClient, course, params) {
       const student = params.get('student'), module = params.get('module');
-      if (!validUuid(course) || Number(Boolean(student)) + Number(Boolean(module)) !== 1 || !validUuid(student || module)) {
+      if (!validUuid(course) || (student !== null && !validUuid(student)) || (module !== null && !validUuid(module)) || (student && module)) {
         throw new AccountError('Choose a valid course and student or topic.', 400);
       }
       // The existing progress RPC authorizes the signed-in teacher and supplies
@@ -108,7 +108,9 @@ export function createTopicReportService(getClient) {
       const assignments = (await rows(() => {
         const query = client.from('course_assignments').select('student_id,module_id,session_id,course_modules!inner(course_id)')
           .eq('course_modules.course_id', course).order('student_id').order('module_id');
-        return student ? query.eq('student_id', student) : query.eq('module_id', module);
+        if (student) return query.eq('student_id', student);
+        if (module) return query.eq('module_id', module);
+        return query;
       })).filter(row => allowed.has(`${row.student_id}:${row.module_id}`));
       const topics = [];
       for (let start = 0; start < assignments.length; start += 50) {

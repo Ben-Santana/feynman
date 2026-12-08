@@ -63,7 +63,7 @@ export function CourseProgressDialog({ selection, modules, students, onClose }: 
   useEffect(() => { const element = dialog.current; element?.showModal(); return () => element?.close() }, [])
   useEffect(() => {
     const controller = new AbortController()
-    loadCourseAttemptScores(selection.courseId, selection.kind, selection.id, controller.signal)
+    loadCourseAttemptScores(selection.courseId, controller.signal, { kind: selection.kind, id: selection.id })
       .then(scores => { if (!controller.signal.aborted) setAttempts({ scores }) })
       .catch(() => { if (!controller.signal.aborted) setAttempts({ error: true }) })
     return () => controller.abort()
