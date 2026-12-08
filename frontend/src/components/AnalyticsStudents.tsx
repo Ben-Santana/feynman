@@ -68,7 +68,7 @@ function TopicDetail({ topic }: { topic: StudentTopic }) {
   </div>
 }
 
-export function StudentDetail({ student, modules, days, attempts, onNavigate }: { student: ResearchStudent; modules: ResearchModule[]; days: number; attempts?: AttemptScore; onNavigate: Navigate }) {
+export function StudentDetail({ student, modules, days, attempts, onNavigate }: { student: ResearchStudent; modules: ResearchModule[]; days: number; attempts?: AttemptScore | null | string; onNavigate: Navigate }) {
   const [metric, setMetric] = useState<'minutes' | 'events'>('minutes')
   const [copied, setCopied] = useState(false)
   const summary = summarize(student, modules)
@@ -101,7 +101,7 @@ export function StudentDetail({ student, modules, days, attempts, onNavigate }: 
       { label: 'Active days', value: number.format(student.activeDays), note: `Last ${days} days · ${number.format(student.totalDays)} all time` },
       { label: 'Active time', value: duration(student.minutes), note: `Last ${days} days · ${duration(student.totalMinutes)} all time` },
       { label: 'Topics completed', value: `${number.format(summary.completed)} of ${number.format(summary.assigned)}`, note: `${number.format(summary.started)} started` },
-      { label: 'Attempt score', value: percent(attempts?.percent), note: attemptNote(attempts) },
+      { label: 'Attempt score', value: typeof attempts === 'object' ? percent(attempts?.percent) : '—', note: attempts === undefined ? 'Loading…' : typeof attempts === 'string' ? attempts : attemptNote(attempts ?? undefined) },
       { label: 'Mean score', value: percent(summary.score), note: summary.expected === null ? 'No expected scores' : `Expected ${percent(summary.expected)}` },
       { label: 'Calibration gap', value: signed(summary.gap), note: summary.gap === null ? 'Expected minus actual' : summary.gap > 0 ? 'Overconfident on average' : summary.gap < 0 ? 'Underconfident on average' : 'Accurate on average' },
       { label: 'AI spend', value: student.aiCalls ? money(student.aiCost) : '—', note: `${number.format(student.aiCalls)} AI calls · ${days} days` },

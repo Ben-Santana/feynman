@@ -197,6 +197,16 @@ export function attemptSummary(goals) {
   const credits = goals.map(attemptCredit).filter(credit => credit !== null);
   return { attempted: credits.length, earned: credits.reduce((sum, credit) => sum + credit, 0) };
 }
+// The same item results as buildTopicReport, from each item's results in turn
+// order ({ id, status, mistake }), without loading whole assessments.
+export function attemptSummaryFromHistory(results = []) {
+  const byGoal = new Map();
+  for (const result of results) byGoal.set(result.id, [...byGoal.get(result.id) ?? [], result]);
+  return attemptSummary([...byGoal.values()].map(history => {
+    const status = history.findLast(g => g.status !== 'not_assessed')?.status || 'not_assessed';
+    return { status, ...itemScore(status, history), proof: { mistake: history.some(g => g.mistake) || null } };
+  }));
+}
 
 // Protect spreadsheet consumers as well as preserving commas/newlines.
 export function csv(rows, columns) {

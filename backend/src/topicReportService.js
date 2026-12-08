@@ -1,5 +1,5 @@
 import { AccountError } from './accounts.js';
-import { assessmentPayload, attemptSummary, buildTopicReport, openSkippedGoals, eventKey, digest, researchCsv, csv, dataDictionary, levels } from './topicReports.js';
+import { assessmentPayload, attemptSummaryFromHistory, buildTopicReport, openSkippedGoals, eventKey, digest, researchCsv, csv, dataDictionary, levels } from './topicReports.js';
 import { checklistItems } from '../../frontend/src/rubricChecklist.js';
 
 export const validUuid = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
@@ -57,7 +57,7 @@ export function createTopicReportService(getClient) {
       const course = params.get('course') || null;
       if (course && !validUuid(course)) throw new AccountError('Choose a valid course.', 400);
       const sessions = await rpc('admin_attempt_sessions', { actor_id: account.id, target_course: course });
-      return { topics: sessions.map(s => ({ studentId: s.studentId, moduleId: s.moduleId, courseId: s.courseId, ...attemptSummary(buildTopicReport({ ...s, events: s.events || [] }, s.sessionId, 'early').goals) })) };
+      return { topics: sessions.map(s => ({ studentId: s.studentId, moduleId: s.moduleId, courseId: s.courseId, ...attemptSummaryFromHistory(s.goals || []) })) };
     },
     async export(account, params) {
       if (account.role !== 'admin') throw new AccountError('Admin access required.', 403);

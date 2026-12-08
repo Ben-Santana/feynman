@@ -2,7 +2,7 @@ import test from 'node:test';
 import { primaryInstructions } from './evaluatorPrimary.js';
 import { leanInstructions } from './refinedEvaluator.js';
 import assert from 'node:assert/strict';
-import { attemptCredit, attemptSummary, goalProof, itemScore, scoreJudgment, statedMistake, openSkippedGoals, assessmentPayload, buildTopicReport, researchCsv, csv, eventKey } from './topicReports.js';
+import { attemptCredit, attemptSummary, attemptSummaryFromHistory, goalProof, itemScore, scoreJudgment, statedMistake, openSkippedGoals, assessmentPayload, buildTopicReport, researchCsv, csv, eventKey } from './topicReports.js';
 import { createEvaluationContext, taskDefinition } from './evaluatorContracts.js';
 import { primaryAssessmentTool, normalizePrimaryAssessment } from './evaluatorPrimary.js';
 
@@ -220,4 +220,11 @@ test('attempt scores count correct as 1, fixed or partial as 0.5, incorrect as 0
   const report = buildTopicReport(context([event([judgment(), judgment({ criterionId: 'criterion_2', status: 'flawed', result: 'incorrect', reasoning: 'flawed' })])]), 'session', 'early');
   assert.deepEqual(attemptSummary(report.goals), { attempted: 2, earned: 1 });
   assert.deepEqual(attemptSummary(buildTopicReport(context([]), 'session', 'early').goals), { attempted: 0, earned: 0 });
+  // The slim history the analytics query returns scores the same as the full report.
+  const events = [event([judgment({ status: 'flawed', result: 'incorrect', reasoning: 'flawed' }), judgment({ criterionId: 'criterion_2', status: 'flawed', result: 'incorrect', reasoning: 'flawed' })], 1), event([judgment(), judgment({ criterionId: 'criterion_2', status: 'flawed', result: 'incorrect', reasoning: 'flawed' })], 2)];
+  const full = attemptSummary(buildTopicReport(context(events), 'session', 'early').goals);
+  const slim = attemptSummaryFromHistory(events.flatMap(e => e.payload.goals.map((g, i) => ({ id: g.id, status: g.status, mistake: g.mistake ?? statedMistake(g, e.payload.assessment.refined.judgments.find(j => j.criterionId === `criterion_${i + 1}`)) }))));
+  assert.deepEqual(full, { attempted: 2, earned: 0.5 });
+  assert.deepEqual(slim, full);
+  assert.deepEqual(attemptSummaryFromHistory([{ id: 'a', status: 'not_assessed', mistake: false }, { id: 'b', status: 'skipped', mistake: false }]), { attempted: 0, earned: 0 });
 });

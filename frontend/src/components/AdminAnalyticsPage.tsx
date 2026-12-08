@@ -193,7 +193,7 @@ export function AdminAnalyticsPage({ page, onNavigate }: { page: string; onNavig
     const student = detail?.kind === 'students' ? roster.data?.students.find(item => item.id === detail.id) : undefined
     const topic = detail?.kind === 'topics' ? rollups.find(item => item.id === detail.id) : undefined
     content = roster.error ? failed(roster.error) : !roster.data ? loading(tab.endsWith('students') ? 'students' : 'topics')
-      : detail?.kind === 'students' ? student ? <StudentDetail key={student.id} student={student} modules={roster.data.modules} days={days} attempts={attemptScores?.get(student.id)} onNavigate={onNavigate} /> : missing('student', '/admin/analytics/students', 'students')
+      : detail?.kind === 'students' ? student ? <StudentDetail key={student.id} student={student} modules={roster.data.modules} days={days} attempts={attemptScores ? attemptScores.get(student.id) ?? null : attempts.error || undefined} onNavigate={onNavigate} /> : missing('student', '/admin/analytics/students', 'students')
       : detail?.kind === 'topics' ? topic ? <TopicDetail key={topic.id} topic={topic} onNavigate={onNavigate} /> : missing('topic', '/admin/analytics/topics', 'topics')
       : tab === '/admin/analytics/students' ? <StudentsSection roster={roster.data} days={days} attempts={attemptScores} filter={filter} onFilter={setFilter} onNavigate={onNavigate} />
       : <TopicsSection roster={roster.data} onNavigate={onNavigate} />
