@@ -31,7 +31,7 @@ export function ResearchExports({ course, courseName }: { course: string; course
     ]} />
     <details className="analytics-restricted"><summary>Restricted roster matching</summary>
       <p>Maps participant codes to names and emails for joining classroom grades. It applies to every research file. Store it separately from the analysis files.</p>
-      <DownloadList items={[{ label: 'Roster mapping', detail: 'Participant code, name and email.', disabled: needsCourse, run: () => download('roster') }]} />
+      <DownloadList items={[{ label: 'Roster mapping', detail: 'Participant code, name, email and Feynman grade (0–100) across attempted rubric items in the course.', disabled: needsCourse, run: () => download('roster') }]} />
     </details>
   </section>
 }

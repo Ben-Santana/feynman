@@ -17,7 +17,7 @@ export type Course = { id: string; instructor_id: string; name: string; code: st
 export const courseSubjects = (course: Course): string[] => course.subjects ?? [course.subject ?? 'General STEM']
 export type Enrollment = { course_id: string; student_id: string; status: EnrollmentStatus }
 export type CourseModule = { id: string; course_id: string; title: string; document: CloudSession['document']; revision: number; published_at: string | null; created_at: string }
-export type StudentProgress = { studentId: string; name: string; email: string; status: EnrollmentStatus; modules: { moduleId: string; started: boolean; score: number | null; concepts: { id: string; name: string; target: Level; passed: number; finalSummary: boolean }[] }[] }
+export type StudentProgress = { studentId: string; name: string; email: string; status: EnrollmentStatus; modules: { moduleId: string; started: boolean; score: number | null; temporaryScore?: number | null; concepts: { id: string; name: string; target: Level; passed: number; finalSummary: boolean }[] }[] }
 export type ModuleProgress = { moduleId: string; sessionId: string; complete: boolean; score: number | null }
 /** `owner`, `invited`, and `email` describe teachers and are sent only to the course's teachers. */
 export type CoursePerson = { id: string; name: string; role: 'instructor' | 'student'; appearance: CharacterAppearance; owner?: boolean; invited?: boolean; email?: string }

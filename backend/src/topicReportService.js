@@ -67,7 +67,7 @@ export function createTopicReportService(getClient) {
       const course = params.get('course');
       if (!validUuid(course)) throw new AccountError('Enter a course ID.', 400);
       const snapshots = await rpc('topic_research_export', { actor_id: account.id, target_course: course, roster: kind === 'roster' });
-      const content = kind === 'roster' ? csv(snapshots.map(p => ({ participant_code: p.researchCode, name: p.name, email: p.email })), ['participant_code', 'name', 'email'])
+      const content = kind === 'roster' ? csv(snapshots.map(p => ({ participant_code: p.researchCode, name: p.name, email: p.email, feynman_grade: p.feynmanGrade })), ['participant_code', 'name', 'email', 'feynman_grade'])
         : researchCsv(snapshots, kind, { includeIncomplete: params.get('includeIncomplete') === '1', history: params.get('history') === '1' });
       return { content, type: 'text/csv; charset=utf-8', filename: `feynman-${kind}.csv` };
     },

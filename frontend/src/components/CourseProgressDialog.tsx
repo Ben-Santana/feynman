@@ -9,7 +9,10 @@ import { StudentTopicDetail } from './StudentTopicDetail'
 export type CourseProgressSelection = { courseId: string; kind: 'student' | 'module'; id: string }
 
 function statusLabel(progress?: Progress) {
-  return status(progress) === 'Complete' && typeof progress?.score === 'number' ? `Complete · ${formatScore(progress.score)}` : status(progress)
+  const label = status(progress)
+  if (label === 'Complete' && typeof progress?.score === 'number') return `${label} · ${formatScore(progress.score)}`
+  if (label === 'In progress' && typeof progress?.temporaryScore === 'number') return `${label} · Temporary grade ${formatScore(progress.temporaryScore)}`
+  return label
 }
 
 function ProgressCard({ heading, progress, onOpen }: { heading: ReactNode; progress?: Progress; onOpen: () => void }) {

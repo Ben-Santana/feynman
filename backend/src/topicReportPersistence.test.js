@@ -40,6 +40,11 @@ test('server persistence freezes configuration, deduplicates retries, preserves 
   const prepared = await f.service.prepare(f.account, f.input);
   assert.equal(await f.service.report(f.account, f.session.id, { save: true, mode: 'completed', onlyIfComplete: true }), null);
   assert.equal(prepared.input.topic, 'Energy'); assert.equal(prepared.input.researchScoring, true);
+  const rosterParams = new URLSearchParams({ kind: 'roster', course: f.course.id });
+  const admin = { id: other, role: 'admin' };
+  const blankRoster = await f.service.export(admin, rosterParams);
+  assert.match(blankRoster.content, /"participant_code","name","email","feynman_grade"/);
+  assert.ok(blankRoster.content.includes(`"${student}@example.com",""\r\n`));
   const a = await f.service.record(f.account, prepared, f.assessment, { prompt: 'v1', model: 'm1' });
   const b = await f.service.record(f.account, prepared, { ...f.assessment, complete: false }, { prompt: 'v2', model: 'm2' });
   assert.equal(a.payload.goals[0].attempt, 1); assert.equal(a.id, b.id); assert.equal(b.payload.versions.prompt, 'v1'); assert.equal(b.payload.assessment.complete, true);
@@ -60,11 +65,18 @@ test('server persistence freezes configuration, deduplicates retries, preserves 
   const original = await f.service.report(f.account, f.session.id, { snapshotId: report.id });
   assert.equal(original.report.final.percent, 100); assert.equal(original.snapshots.length, 2);
   await assert.rejects(f.db.query('select public.save_topic_report($1,$2,0,\'early\',\'{}\')', [student, f.session.id]), error => error.code === 'PT409');
-  const admin = { id: other, role: 'admin' };
   const exported = await f.service.export(admin, new URLSearchParams({ kind: 'topics', course: f.course.id }));
   assert.ok(exported.content.includes('"50"')); assert.ok(!exported.content.includes(student)); assert.ok(!exported.content.includes('Energy is force'));
-  const roster = await f.service.export(admin, new URLSearchParams({ kind: 'roster', course: f.course.id }));
+  const roster = await f.service.export(admin, rosterParams);
   assert.ok(roster.content.includes(`${student}@example.com`)); assert.ok(roster.content.includes(report.report.researchCode));
+  const { topics: [attempt] } = await f.service.attempts(admin, rosterParams);
+  const expectedGrade = 100 * attempt.earned / attempt.attempted;
+  assert.equal(expectedGrade, 50);
+  assert.ok(roster.content.includes(`"${student}@example.com","${expectedGrade}"\r\n`));
+  await f.as(instructor);
+  const { progress } = await f.one('select public.course_progress($1) as progress', [f.course.id]);
+  assert.equal(progress[0].modules[0].temporaryScore, expectedGrade);
+  assert.equal(progress[0].modules[0].score, 100);
 });
 
 test('a completed topic awards 100 points once, even after a restart', async t => {
