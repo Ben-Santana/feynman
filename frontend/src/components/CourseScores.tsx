@@ -22,8 +22,8 @@ export function CourseScores({ courseId, modules, students, onOpenTopic, onOpenS
   if (!published.length || !enrolled.length) return <div className="course-content-empty"><p>{published.length ? 'No enrolled students yet.' : 'No published assignments yet.'}</p></div>
   const courseAttempts = hasAttempts && attempts?.courseId === courseId ? attempts : undefined
   return <div className="course-scores">
-    {hasAttempts && !courseAttempts && <p role="status">Loading temporary grades…</p>}
-    {courseAttempts && !courseAttempts.scores && <p role="status">Could not load temporary grades.</p>}
+    {hasAttempts && !courseAttempts && <p role="status">Loading grades…</p>}
+    {courseAttempts && !courseAttempts.scores && <p role="status">Could not load all grades.</p>}
     <div className="course-score-table-wrap" role="region" aria-label="Assignment scores" tabIndex={0}>
       <table className="course-score-table">
         <caption className="sr-only">Assignment scores by student</caption>
@@ -35,11 +35,12 @@ export function CourseScores({ courseId, modules, students, onOpenTopic, onOpenS
             {published.map(module => {
               const progress = progressByAssignment.get(module.id)
               const status = progressStatus(progress)
-              const temporary = courseAttempts?.scores?.get(`${student.studentId}:${module.id}`)
+              const attemptScore = courseAttempts?.scores?.get(`${student.studentId}:${module.id}`)
               return <td key={module.id}>
                 {status === 'Complete' && typeof progress?.score === 'number' ? formatScore(progress.score)
-                  : status === 'In progress' && temporary !== undefined ? <>{formatScore(temporary)} <span className="course-score-temporary">Temporary</span></>
-                  : status === 'Complete' ? 'No score' : status}
+                  : status === 'In progress' && attemptScore !== undefined ? formatScore(attemptScore)
+                  : status === 'Complete' ? 'No score'
+                  : status === 'In progress' && !courseAttempts?.scores ? '—' : 'Not started'}
               </td>
             })}
           </tr>

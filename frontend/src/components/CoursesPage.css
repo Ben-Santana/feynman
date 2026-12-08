@@ -48,7 +48,6 @@
 .course-score-table :is(thead th, tbody th):first-child { position: sticky; left: 0; z-index: 1; min-width: 9rem; max-width: 15rem; border-inline-end: 1px solid var(--dashboard-line); background: var(--background); text-align: left; white-space: normal; }
 .course-score-table thead th:not(:first-child) { min-width: 8rem; max-width: 14rem; white-space: normal; }
 .course-score-table td { font-variant-numeric: tabular-nums; }
-.course-score-temporary { margin-inline-start: 4px; color: var(--muted-foreground); font-size: 0.75rem; }
 .courses-page .course-score-table button { padding: 0; border: 0; background: transparent; font-weight: 500; text-align: left; overflow-wrap: anywhere; }
 .courses-page .course-score-table button:hover { color: var(--primary-hover); }
 .course-breadcrumb { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
