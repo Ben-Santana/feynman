@@ -30,8 +30,10 @@ export function CourseScores({ courseId, modules, students, onOpenTopic, onOpenS
         : status === 'In progress' ? courseAttempts?.scores?.get(`${student.studentId}:${module.id}`) : undefined
       return { moduleId: module.id, status, score }
     })
-    return { student, cells, hasGrade: cells.some(cell => typeof cell.score === 'number') }
-  }).sort((a, b) => Number(b.hasGrade) - Number(a.hasGrade))
+    const grades = cells.flatMap(cell => typeof cell.score === 'number' ? [cell.score] : [])
+    const average = grades.length ? grades.reduce((sum, grade) => sum + grade, 0) / grades.length : null
+    return { student, cells, average }
+  }).sort((a, b) => (b.average ?? -1) - (a.average ?? -1))
   return <div className="course-scores">
     {hasAttempts && !courseAttempts && <p role="status">Loading grades…</p>}
     {courseAttempts && !courseAttempts.scores && <p role="status">Could not load all grades.</p>}
