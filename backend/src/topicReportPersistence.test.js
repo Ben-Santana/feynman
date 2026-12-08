@@ -97,6 +97,7 @@ test('server persistence freezes configuration, deduplicates retries, preserves 
   const exported = await f.service.export(admin, new URLSearchParams({ kind: 'topics', course: f.course.id }));
   assert.ok(exported.content.includes('"50"')); assert.ok(!exported.content.includes(student)); assert.ok(!exported.content.includes('Energy is force'));
   const roster = await f.service.export(admin, rosterParams);
+  assert.equal(roster.filename, 'physics-roster.csv');
   assert.ok(roster.content.includes(`${student}@example.com`)); assert.ok(roster.content.includes(report.report.researchCode));
   const { topics: [attempt] } = await f.service.attempts(admin, rosterParams);
   const expectedGrade = 100 * attempt.earned / attempt.attempted;
@@ -115,6 +116,25 @@ test('server persistence freezes configuration, deduplicates retries, preserves 
   assert.equal(progress[0].modules[0].temporaryScore, undefined, 'the existing database schema is sufficient');
   await assert.rejects(f.service.courseAttempts(f.userClient(student), f.course.id, progressParams), error => error.status === 403);
   await assert.rejects(f.service.courseAttempts(f.userClient(student), f.course.id, new URLSearchParams()), error => error.status === 403);
+
+  const secondModule = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  await f.as(instructor);
+  await f.one('select public.save_course_module($1,$2,$3,$4,0)', [f.course.id, secondModule, 'Energy Review', configuration]);
+  const byAssignment = new URLSearchParams(rosterParams);
+  byAssignment.set('module', secondModule);
+  await f.db.exec('reset role');
+  await assert.rejects(f.service.export(admin, byAssignment), error => error.status === 400);
+  await f.as(instructor);
+  await f.one('select public.publish_course_module($1,1)', [secondModule]);
+  await f.as(student);
+  const secondSession = await startTopic(f.one, secondModule);
+  await f.db.exec('reset role');
+  const secondInput = { ...f.input, assignmentSessionId: secondSession.id };
+  await f.service.record(f.account, await f.service.prepare(f.account, secondInput), f.assessment, { prompt: 'v1' });
+  const assignmentRoster = await f.service.export(admin, byAssignment);
+  assert.equal(assignmentRoster.filename, 'physics-energy-review-roster.csv');
+  assert.ok(assignmentRoster.content.includes(`"${student}@example.com","100"\r\n`));
+  assert.ok((await f.service.export(admin, rosterParams)).content.includes(`"${student}@example.com","75"\r\n`));
 });
 
 test('a completed topic awards 100 points once, even after a restart', async t => {

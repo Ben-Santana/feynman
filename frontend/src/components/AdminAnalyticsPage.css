@@ -233,6 +233,7 @@
 .analytics-restricted { border: 1px solid var(--border); border-radius: 12px; }
 .analytics-restricted summary { padding: 16px 20px; font-size: .8125rem; font-weight: 500; cursor: pointer; }
 .analytics-restricted > p { margin: 0 20px 14px; color: var(--muted-foreground); font-size: .8125rem; line-height: 1.6; }
+.analytics-roster-assignment { width: min(340px, calc(100% - 40px)); margin: 0 20px 14px; font-size: .8125rem; }
 .analytics-restricted .analytics-downloads { margin: 0 20px 20px; }
 .analytics-section .survey-analytics-header { margin-bottom: 0; }
 .analytics-section .credit-note { margin: 0; }

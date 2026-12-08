@@ -9,7 +9,7 @@ import { OverviewSection, PreTopicSection, type StudentFilter } from './Analytic
 import { StudentDetail, StudentsSection } from './AnalyticsStudents'
 import { TopicDetail, TopicsSection } from './AnalyticsTopics'
 import { courseAttemptScores, PageLink, studentAttemptScores, topicRollups } from './analyticsShared'
-import { analyticsDetail, analyticsTabs, loadAttemptScores, loadResearchAnalytics, loadResearchCourses, loadResearchStudents, type ResearchCourse } from '../research'
+import { analyticsDetail, analyticsTabs, loadAttemptScores, loadResearchAnalytics, loadResearchAssignments, loadResearchCourses, loadResearchStudents, type ResearchCourse } from '../research'
 
 type Metric = 'cost' | 'tokens'
 type UsageRow = { name: string; cost: number | null; tokens: number; calls: number }
@@ -175,6 +175,7 @@ export function AdminAnalyticsPage({ page, onNavigate }: { page: string; onNavig
   const key = `${days}:${course}:${version}`
   const analytics = useLoad(key, loads, () => loadResearchAnalytics(days, course))
   const roster = useLoad(key, loads, () => loadResearchStudents(days, course))
+  const assignments = useLoad(course, tab === '/admin/analytics/scores' && Boolean(course), () => loadResearchAssignments(course))
   // Not tied to the date range: it covers every attempt so far.
   const attempts = useLoad(`${course}:${version}`, loads, () => loadAttemptScores(course))
   const attemptScores = useMemo(() => attempts.data ? studentAttemptScores(attempts.data) : undefined, [attempts.data])
@@ -186,7 +187,7 @@ export function AdminAnalyticsPage({ page, onNavigate }: { page: string; onNavig
   function openStudents(next: StudentFilter) { setFilter(next); onNavigate('/admin/analytics/students') }
 
   let content: ReactNode
-  if (tab === '/admin/analytics/scores') content = <ResearchExports course={course} courseName={courses.find(item => item.id === course)?.name} />
+  if (tab === '/admin/analytics/scores') content = <ResearchExports course={course} courseName={courses.find(item => item.id === course)?.name} assignments={assignments.data} assignmentsLoading={assignments.loading} assignmentsError={assignments.error} />
   else if (tab === '/admin/analytics/salg-survey') content = <SalgSurveySection />
   else if (tab === '/admin/analytics/ai-usage') content = <UsageSection days={days} />
   else if (tab === '/admin/analytics/students' || tab === '/admin/analytics/topics') {

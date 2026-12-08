@@ -87,6 +87,13 @@ export async function loadAttemptScores(course: string) {
 
 export type ResearchCourse = { id: string; name: string }
 export const loadResearchCourses = () => researchRpc<ResearchCourse[]>('admin_research_courses')
+export type ResearchAssignment = { id: string; title: string }
+export async function loadResearchAssignments(course: string) {
+  const response = await accountFetch(`/api/admin/courses/${encodeURIComponent(course)}`)
+  if (!response.ok) throw new Error('Could not load assignments.')
+  const { modules }: { modules: (ResearchAssignment & { published_at: string | null })[] } = await response.json()
+  return modules.filter(module => module.published_at)
+}
 
 export type ResearchRowsKind = 'prequestionnaire' | 'activity' | 'activity_summary'
 const columns: Record<ResearchRowsKind, string[]> = {

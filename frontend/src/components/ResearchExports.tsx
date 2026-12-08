@@ -1,12 +1,18 @@
 import { useState } from 'react'
 import { downloadResearchFile } from '../topicReports'
-import { downloadResearchRows, downloadTrackingDictionary } from '../research'
+import { downloadResearchRows, downloadTrackingDictionary, type ResearchAssignment } from '../research'
 import { DownloadList, type DownloadItem } from './analyticsShared'
+import { Select } from './Select'
 
-export function ResearchExports({ course, courseName }: { course: string; courseName?: string }) {
+export function ResearchExports({ course, courseName, assignments, assignmentsLoading, assignmentsError }: {
+  course: string; courseName?: string; assignments: ResearchAssignment[] | null; assignmentsLoading: boolean; assignmentsError: string
+}) {
   const [incomplete, setIncomplete] = useState(false)
   const [history, setHistory] = useState(false)
+  const [selection, setSelection] = useState({ course: '', module: '' })
+  const assignment = selection.course === course ? assignments?.find(item => item.id === selection.module) : undefined
   const download = (kind: string) => downloadResearchFile(new URLSearchParams({ course, kind, includeIncomplete: incomplete ? '1' : '0', history: history ? '1' : '0' }))
+  const downloadRoster = () => downloadResearchFile(new URLSearchParams({ course, kind: 'roster', ...(assignment ? { module: assignment.id } : {}) }))
   const needsCourse = course ? '' : 'Choose a course above.'
   const scores: DownloadItem[] = [
     { label: 'Topic scores', detail: 'One row per participant and topic: first-attempt and final rubric scores, coverage, versions.', disabled: needsCourse, run: () => download('topics') },
@@ -31,7 +37,12 @@ export function ResearchExports({ course, courseName }: { course: string; course
     ]} />
     <details className="analytics-restricted"><summary>Restricted roster matching</summary>
       <p>Maps participant codes to names and emails for joining classroom grades. It applies to every research file. Store it separately from the analysis files.</p>
-      <DownloadList items={[{ label: 'Roster mapping', detail: 'Participant code, name, email and Feynman grade (0–100) across attempted rubric items in the course.', disabled: needsCourse, run: () => download('roster') }]} />
+      {course && assignments && <Select label="Assignment" className="analytics-roster-assignment" value={assignment?.id || ''}
+        onChange={module => setSelection({ course, module })}
+        options={[{ value: '', label: 'All assignments' }, ...assignments.map(item => ({ value: item.id, label: item.title || 'Untitled assignment' }))]} />}
+      {assignmentsLoading && <p role="status">Loading assignments…</p>}
+      {assignmentsError && <p role="status">{assignmentsError}</p>}
+      <DownloadList items={[{ label: 'Roster mapping', detail: assignment ? 'Participant code, name, email and Feynman grade (0–100) for this assignment.' : 'Participant code, name, email and Feynman grade (0–100) across attempted rubric items in the course.', disabled: needsCourse, run: downloadRoster }]} />
     </details>
   </section>
 }

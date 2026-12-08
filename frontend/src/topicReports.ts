@@ -23,7 +23,8 @@ export async function downloadResearchFile(params: URLSearchParams) {
   const url = URL.createObjectURL(await response.blob())
   const anchor = document.createElement('a')
   anchor.href = url
-  anchor.download = params.get('kind') === 'dictionary' ? 'scoring-data-dictionary.txt' : `feynman-${params.get('kind')}.csv`
+  const filename = /filename="([^"]+)"/i.exec(response.headers.get('Content-Disposition') || '')?.[1]
+  anchor.download = filename ?? (params.get('kind') === 'dictionary' ? 'scoring-data-dictionary.txt' : `feynman-${params.get('kind')}.csv`)
   anchor.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }

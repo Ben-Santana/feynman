@@ -3,6 +3,8 @@ import { assessmentPayload, attemptSummaryFromHistory, buildTopicReport, openSki
 import { checklistItems } from '../../frontend/src/rubricChecklist.js';
 
 export const validUuid = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+const filenamePart = (name, fallback) => name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+  .replace(/[^a-z0-9]+/g, '-').slice(0, 72).replace(/^-|-$/g, '') || fallback;
 export function createTopicReportService(getClient) {
   async function rpc(name, args) {
     const { data, error } = await getClient().rpc(name, args);
@@ -27,9 +29,10 @@ export function createTopicReportService(getClient) {
       if (data.length < pageSize) return results;
     }
   }
-  async function rosterGrades(account, course) {
+  async function rosterGrades(account, course, module) {
     const totals = new Map();
-    for (const { studentId, attempted, earned } of await attemptTopics(account, course)) {
+    for (const { studentId, moduleId, attempted, earned } of await attemptTopics(account, course)) {
+      if (module && moduleId !== module) continue;
       const total = totals.get(studentId) ?? { attempted: 0, earned: 0 };
       total.attempted += attempted;
       total.earned += earned;
@@ -142,14 +145,22 @@ export function createTopicReportService(getClient) {
       if (kind === 'dictionary') return { content: dataDictionary, type: 'text/plain; charset=utf-8', filename: 'scoring-data-dictionary.txt' };
       const course = params.get('course');
       if (!validUuid(course)) throw new AccountError('Enter a course ID.', 400);
-      const snapshots = await rpc('topic_research_export', { actor_id: account.id, target_course: course, roster: kind === 'roster' });
-      let content;
       if (kind === 'roster') {
-        const grades = snapshots.length ? await rosterGrades(account, course) : new Map();
-        content = csv(snapshots.map(p => ({ participant_code: p.researchCode, name: p.name, email: p.email, feynman_grade: grades.get(p.researchCode) })), ['participant_code', 'name', 'email', 'feynman_grade']);
-      } else {
-        content = researchCsv(snapshots, kind, { includeIncomplete: params.get('includeIncomplete') === '1', history: params.get('history') === '1' });
+        const module = params.get('module');
+        if (module !== null && !validUuid(module)) throw new AccountError('Choose a valid assignment.', 400);
+        const scope = { actor_id: account.id, target_course: course };
+        const details = await rpc('admin_view_course', scope);
+        const assignment = module ? details.modules.find(item => item.id === module && item.published_at) : null;
+        if (module && !assignment) throw new AccountError('Choose a published assignment in this course.', 400);
+        const roster = await rpc('topic_research_export', { ...scope, roster: true });
+        const grades = roster.length ? await rosterGrades(account, course, module) : new Map();
+        const content = csv(roster.map(p => ({ participant_code: p.researchCode, name: p.name, email: p.email, feynman_grade: grades.get(p.researchCode) })), ['participant_code', 'name', 'email', 'feynman_grade']);
+        const courseName = filenamePart(details.course.name, 'course');
+        const assignmentName = assignment ? `-${filenamePart(assignment.title || '', 'assignment')}` : '';
+        return { content, type: 'text/csv; charset=utf-8', filename: `${courseName}${assignmentName}-roster.csv` };
       }
+      const snapshots = await rpc('topic_research_export', { actor_id: account.id, target_course: course, roster: false });
+      const content = researchCsv(snapshots, kind, { includeIncomplete: params.get('includeIncomplete') === '1', history: params.get('history') === '1' });
       return { content, type: 'text/csv; charset=utf-8', filename: `feynman-${kind}.csv` };
     },
   };
