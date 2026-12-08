@@ -21,6 +21,17 @@ export function CourseScores({ courseId, modules, students, onOpenTopic, onOpenS
 
   if (!published.length || !enrolled.length) return <div className="course-content-empty"><p>{published.length ? 'No enrolled students yet.' : 'No published assignments yet.'}</p></div>
   const courseAttempts = hasAttempts && attempts?.courseId === courseId ? attempts : undefined
+  const rows = enrolled.map(student => {
+    const progressByAssignment = new Map(student.modules.map(progress => [progress.moduleId, progress]))
+    const cells = published.map(module => {
+      const progress = progressByAssignment.get(module.id)
+      const status = progressStatus(progress)
+      const score = status === 'Complete' ? progress?.score
+        : status === 'In progress' ? courseAttempts?.scores?.get(`${student.studentId}:${module.id}`) : undefined
+      return { moduleId: module.id, status, score }
+    })
+    return { student, cells, hasGrade: cells.some(cell => typeof cell.score === 'number') }
+  }).sort((a, b) => Number(b.hasGrade) - Number(a.hasGrade))
   return <div className="course-scores">
     {hasAttempts && !courseAttempts && <p role="status">Loading grades…</p>}
     {courseAttempts && !courseAttempts.scores && <p role="status">Could not load all grades.</p>}
@@ -28,23 +39,14 @@ export function CourseScores({ courseId, modules, students, onOpenTopic, onOpenS
       <table className="course-score-table">
         <caption className="sr-only">Assignment scores by student</caption>
         <thead><tr><th scope="col">Student</th>{published.map(module => <th scope="col" key={module.id}><button type="button" onClick={() => onOpenTopic(module.id)}>{module.title || 'Untitled topic'}</button></th>)}</tr></thead>
-        <tbody>{enrolled.map(student => {
-          const progressByAssignment = new Map(student.modules.map(progress => [progress.moduleId, progress]))
-          return <tr key={student.studentId}>
-            <th scope="row"><button type="button" onClick={() => onOpenStudent(student.studentId)}>{student.name}</button></th>
-            {published.map(module => {
-              const progress = progressByAssignment.get(module.id)
-              const status = progressStatus(progress)
-              const attemptScore = courseAttempts?.scores?.get(`${student.studentId}:${module.id}`)
-              return <td key={module.id}>
-                {status === 'Complete' && typeof progress?.score === 'number' ? formatScore(progress.score)
-                  : status === 'In progress' && attemptScore !== undefined ? formatScore(attemptScore)
-                  : status === 'Complete' ? 'No score'
-                  : status === 'In progress' && !courseAttempts?.scores ? '—' : 'Not started'}
-              </td>
-            })}
-          </tr>
-        })}</tbody>
+        <tbody>{rows.map(({ student, cells }) => <tr key={student.studentId}>
+          <th scope="row"><button type="button" onClick={() => onOpenStudent(student.studentId)}>{student.name}</button></th>
+          {cells.map(({ moduleId, status, score }) => <td key={moduleId}>
+            {typeof score === 'number' ? formatScore(score)
+              : status === 'Complete' ? 'No score'
+              : status === 'In progress' && !courseAttempts?.scores ? '—' : 'Not started'}
+          </td>)}
+        </tr>)}</tbody>
       </table>
     </div>
   </div>
