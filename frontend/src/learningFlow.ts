@@ -4,6 +4,7 @@ import type { Paper, Review } from './components/PaperReview'
 import type { LearningType } from './learningTypes.js'
 import { restoreQueue, type QueuedMessage } from './messageQueue.ts'
 import type { ConceptGuide } from './teachingGuide.js'
+import type { PointAward } from './points.ts'
 
 export type Level = 'remember' | 'understand' | 'apply' | 'analyze'
 export type ConceptRubric = Record<Level, string>
@@ -15,7 +16,7 @@ export type LearnerModel = { state: { understands: string[]; potentialMisconcept
 export type Session = { messages: Message[]; draft: string; queue?: QueuedMessage[]; queuePaused?: boolean; sending?: string; assessment: Assessment | null; expression?: EmotionId }
 export type Concept = Session & { id: string; name: string; target: Level; rubric: ConceptRubric; guide?: ConceptGuide; mistakes?: Partial<Record<Level, string[]>>; assessmentRecords?: Partial<Record<Level, AssessmentRecord>>; assessments?: Partial<Record<Level, Assessment>>; learnerModel?: LearnerModel; passed: number; stageStart: number; finalSummary?: string; analysisGrade?: number }
 export type AssessmentRecord = { id: string; sequence: number; goals: { id: string; credit: number | null; status: string; reason: string }[] }
-export type ChatResult = { assessmentRecord?: AssessmentRecord; rubricFocus?: string; message: string; paper?: Paper; assessment: Assessment | null; expression: EmotionId; finalSummary?: string; analysisGrade?: number; learnerModel?: LearnerModel; assistance?: boolean; independentCheck?: boolean; evaluationReused?: boolean; background?: BackgroundQuestion }
+export type ChatResult = { assessmentRecord?: AssessmentRecord; points?: PointAward[]; rubricFocus?: string; message: string; paper?: Paper; assessment: Assessment | null; expression: EmotionId; finalSummary?: string; analysisGrade?: number; learnerModel?: LearnerModel; assistance?: boolean; independentCheck?: boolean; evaluationReused?: boolean; background?: BackgroundQuestion }
 
 export const levelIds: Level[] = ['remember', 'understand', 'apply', 'analyze']
 export const conceptOpening = (name: string): Message => ({ role: 'assistant', content: `Teach me about ${name}.` })
