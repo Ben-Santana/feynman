@@ -17,6 +17,8 @@ import { ChatMessage, ThoughtCloud } from './components/ChatMessage'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { BackButton } from './components/BackButton'
 import { SessionProgress } from './components/SessionProgress'
+import { SessionPoints } from './components/SessionPoints'
+import { earnPoints } from './points'
 import { COMMUNITY_LIBRARY_ENABLED } from './features'
 import { DeveloperPage } from './components/DeveloperPage'
 import { LoadingAnimation, LoadingScreen } from './components/AccountLoading'
@@ -33,6 +35,9 @@ import { isAnalyticsPath } from './research'
 import { useActivityTracking } from './useActivityTracking'
 import { LearningSurveyDialog } from './components/LearningSurveyDialog'
 import { useLearningSurvey } from './useLearningSurvey'
+import { WelcomeDialog } from './components/WelcomeDialog'
+import { ChatTutorial } from './components/ChatTutorial'
+import { loadOnboarding, saveOnboarding, type OnboardingStep } from './onboarding'
 import { AdminPage } from './components/AdminPage'
 import { AdminCoursesPage } from './components/AdminCoursesPage'
 import { canTeachCourses } from './coursePermissions'
@@ -285,6 +290,7 @@ export default function App({ account, onProfileUpdated, authMode }: { account: 
     restartDisabled: sessionBusy || saveStatus.state === 'conflict',
     onRestart: () => void restartSession().catch(reason => reportError(reason)),
     onOpenSurvey: account.role === 'student' && survey.ready && !survey.status?.submittedAt ? survey.show : undefined,
+    onShowTutorial: () => setReplayTutorial(true),
   }
   const nextQueued = !busy && !done && !awaitingGrades && !arrivingReply && !session.queuePaused && !editingQueuedId && !draggingQueued ? queue[0] : undefined
 
@@ -525,6 +531,19 @@ export default function App({ account, onProfileUpdated, authMode }: { account: 
   // Until the survey is submitted, invite students who have sent a message in any topic: once after sign-in, and whenever they leave the chat.
   const sentMessage = (items: Concept[]) => items.some(concept => concept.messages.some(message => message.role === 'user'))
   const surveyInvite = account.role === 'student' && survey.ready && !survey.status?.submittedAt && (sentMessage(concepts) || savedSessions.some(record => sentMessage(record.concepts)))
+  // New students get the welcome once, then the chat tutorial in their first chat. A student who has
+  // already taught here is past both, including on a browser that has no record of them.
+  const [onboarding, setOnboarding] = useState(() => loadOnboarding(account.id))
+  const [replayTutorial, setReplayTutorial] = useState(false)
+  const finishOnboarding = (step: OnboardingStep) => {
+    const seen = { ...onboarding, [step]: true }
+    setOnboarding(seen)
+    saveOnboarding(account.id, seen)
+    setReplayTutorial(false)
+  }
+  const newStudent = account.role === 'student' && hydrated && !sentMessage(concepts) && !savedSessions.some(record => sentMessage(record.concepts))
+  const showWelcome = newStudent && !onboarding.welcome && page !== '/salg'
+  const showTutorial = !showWelcome && (replayTutorial || (newStudent && !onboarding.chat))
   const showSurvey = survey.show
   const closeSurvey = survey.close
   useEffect(() => {
@@ -541,6 +560,14 @@ export default function App({ account, onProfileUpdated, authMode }: { account: 
     skipSurveyInvite.current = false
     if (surveyInvite && !skip && (leftChat || (signedIn && page !== '/chat'))) showSurvey()
   }, [page, hydrated, survey.ready, surveyInvite, showSurvey])
+  // Open the survey for students who arrived through a survey link.
+  useEffect(() => {
+    if (!survey.ready || !sessionStorage.getItem('feynman:open-survey')) return
+    sessionStorage.removeItem('feynman:open-survey')
+    if (account.role !== 'student') return
+    if (survey.status?.submittedAt) toast('You already submitted the learning survey.')
+    else showSurvey()
+  }, [survey.ready, survey.status?.submittedAt, account.role, showSurvey, toast])
   async function navigateFromSidebar(path: string) {
     if (isDeveloperPage && path !== '/developer' && developerDirty.current && !await confirm({ title: 'Leave developer tools?', description: 'Unsaved prompt edits will be discarded.', confirmLabel: 'Hold to leave' })) return
     navigate(path)
@@ -821,6 +848,7 @@ export default function App({ account, onProfileUpdated, authMode }: { account: 
       setArrivingReplies(replies => ({ ...replies, [conceptId]: { index: messages.length, content: nextOpening?.message ?? result.message } }))
       setConcepts(items => items.map(item => item.id === currentConcept.id ? { ...advanceConcept(item, messages, result, nextOpening), draft: item.draft, sending: undefined } : item))
       playLearningReward(learningReward(currentConcept.assessments?.[level], result.assessment))
+      earnPoints(result.points)
       if (board) boardHandle?.markSent(board.version)
       setRevisingPaper(id => messages.some(message => message.paper?.id === id) ? null : id)
       return true
@@ -857,7 +885,7 @@ export default function App({ account, onProfileUpdated, authMode }: { account: 
     return <main className="bg-background text-foreground">
       {isSessionsPage ? <SessionsPage sessions={savedSessions} onCreateSession={createSession} onOpenSession={openSession} error={error} /> : isSummaryPage ? started ? <TopicReport key={sessionId} backDestination={assignment ? 'course' : 'sessions'} sessionId={sessionId} appearance={appearance} complete={sessionComplete(concepts)} onBack={() => navigate(sessionBackPath)} onRestart={restartSession} /> : <SummaryUnavailable hasSession={Boolean(sessionId)} onBack={() => navigate(sessionBackPath)} onContinue={sessionId ? () => navigate(`/chat?session=${encodeURIComponent(sessionId)}`) : createSession} /> : <>
         <nav className={`back-navigation chat-nav ${isModuleEditor ? 'module-editor-navigation' : ''} ${started ? 'chat-nav-started' : ''}`} aria-label="Learning navigation">
-          {started ? <div className="chat-back-progress"><BackButton onClick={() => { if (!started && setupStep !== 'title' && setupStep !== 'loading') { if (setupStep === 'rubric') setAiByName(false); setSetupStep(setupStep === 'rubric' ? 'concepts' : setupStep === 'concepts' ? 'class-type' : 'title'); setValidationError(null); setError('') } else leaveTopic() }} destination={!started && setupStep !== 'title' && setupStep !== 'loading' ? 'previous step' : assignment || isModuleEditor ? 'course' : 'sessions'} /><SessionProgress concepts={concepts} /></div> : <BackButton onClick={() => { if (!started && setupStep !== 'title' && setupStep !== 'loading') { if (setupStep === 'rubric') setAiByName(false); setSetupStep(setupStep === 'rubric' ? 'concepts' : setupStep === 'concepts' ? 'class-type' : 'title'); setValidationError(null); setError('') } else leaveTopic() }} destination={!started && setupStep !== 'title' && setupStep !== 'loading' ? 'previous step' : assignment || isModuleEditor ? 'course' : 'sessions'} />}
+          <div className="chat-back-points"><BackButton onClick={() => { if (!started && setupStep !== 'title' && setupStep !== 'loading') { if (setupStep === 'rubric') setAiByName(false); setSetupStep(setupStep === 'rubric' ? 'concepts' : setupStep === 'concepts' ? 'class-type' : 'title'); setValidationError(null); setError('') } else leaveTopic() }} destination={!started && setupStep !== 'title' && setupStep !== 'loading' ? 'previous step' : assignment || isModuleEditor ? 'course' : 'sessions'} />{started && <SessionPoints />}</div>{started && <SessionProgress concepts={concepts} />}
           {!started && title.trim() && <h1 className="rubric-page-title" title={title.trim()}>{title.trim()}</h1>}
           {started && <>
             <h1 className="chat-page-title" title={currentConcept?.name || 'Your learning'}>{currentConcept?.name || 'Your learning'}</h1>
@@ -894,7 +922,8 @@ export default function App({ account, onProfileUpdated, authMode }: { account: 
             const skipItem = message.role === 'assistant' && index === session.messages.length - 1 && !pendingMessage && !done && !currentConcept?.finalSummary && message.rubricFocus && rubricSkipReason(session.messages.slice(currentConcept?.stageStart ?? 0), message.rubricFocus, { aware: true }) ? message.rubricFocus : undefined
             const divider = message.passedLevel && <div className="level-divider" role="status"><span>{levels.find(level => level.id === message.passedLevel)?.name} level {currentConcept?.assessments?.[message.passedLevel!]?.readyToAdvance ? 'finished with skipped items' : 'passed'}!</span></div>
             return <div key={`${sessionId}-${active}-${index}-${message.role}-${message.content}`}>{divider}<ChatMessage role={message.role} name={message.assistance ? 'Prerequisite review' : message.role === 'user' ? 'You' : appearance.name} content={message.content} inlineAction={skipItem && <><p className="chat-skip-offer">Skip this one and move on?</p><SkipRubricButton busy={busy} onSkip={() => { void send(undefined, 'skip') }} onContinue={() => updateSession({ messages: session.messages.map((item, messageIndex) => messageIndex === index ? { ...item, skipOfferDeclined: true } : item) })} /></>} className={message.paper ? 'chat-message-with-paper' : ''} avatarRef={avatarCharacter} arrive={message.role === 'assistant' && arrivingReply?.index === index && arrivingReply.content === message.content} onArrived={finishReplyArrival} feedback={quantitative && reviewedPaper && reviewedMessage?.review && <ReviewFeedback paper={reviewedPaper} review={reviewedMessage.review} busy={busy} onRevise={!done && !currentConcept?.finalSummary && reviewedMessage.review === review && reviewedPaper.id === paper?.id ? () => setRevisingPaper(reviewedPaper.id) : undefined} />} boardImage={message.boardImage}>{quantitative && message.paper && currentConcept && <><svg className="paper-invite-arrow" viewBox="0 0 120 72" preserveAspectRatio="none" aria-hidden="true"><path d="M3 53 C27 64 42 51 57 36 S88 20 108 32" /><path d="M97 19 Q105 25 109 32 Q100 35 94 43" /></svg><PaperReview characterName={appearance.name} key={`${active}-${message.paper.id}-${revisingPaper === message.paper.id}`} paper={message.paper} review={revisingPaper === message.paper.id ? undefined : session.messages.findLast(item => item.review?.paperId === message.paper?.id)?.review} busy={busy} error={error} onSubmit={review => send(review)} autoOpen={revisingPaper === message.paper.id} onClose={() => setRevisingPaper(null)} /></>}</ChatMessage></div>
-          })}{done && currentConcept && <div className="level-divider level-divider-final" role="status"><span>{currentConcept.finalSummary ? 'Analyze assessment finished.' : <>{levels[currentConcept.passed - 1]?.name} level {currentConcept.assessment?.readyToAdvance ? 'finished with skipped items' : 'passed'}!</>}</span>{!assignment && !currentConcept.finalSummary && currentConcept.passed < levels.length && <button type="button" className="level-divider-continue" disabled={busy} onClick={() => void raiseTarget(currentConcept, levels[currentConcept.passed].id)}>{busy ? 'Thinking' : `Continue to ${levels[currentConcept.passed].name}`}</button>}{nextConcept && <button type="button" className="level-divider-next" onClick={() => switchChat(nextConcept.id)}>Next concept: {nextConcept.name} →</button>}{sessionComplete(concepts) && currentConcept.passed < levels.length && <button type="button" className="level-divider-summary" onClick={() => navigate(`/summary?session=${encodeURIComponent(sessionId)}`)}>View session summary →</button>}</div>}</div><MessageQueue key={active} items={queue} editingId={editingQueuedId} status={queueStatus} canEdit={!done} onResume={session.queuePaused && !done && !awaitingGrades ? () => updateSession({ queuePaused: false }) : undefined} onEditingChange={id => setEditingQueued(id ? { conceptId: active, id } : null)} onDraggingChange={setDraggingQueued} onChange={next => updateSession({ queue: next })} onMove={(from, to) => updateSession({ queue: moveQueued(queue, from, to) })} />{done ? null : awaitingGrades ? <div className="chat-awaiting-grade">Sort all my papers to continue the conversation.</div> : <ChatComposer key={active} className="chat-composer" value={session.draft} onChange={draft => updateSession({ draft })} onSend={submitDraft} busy={false} sendLabel={busy || queue.length ? 'Queue' : 'Send'} menuActions={close => <ChatActionItems {...chatActionProps} onSelect={close} />} />}{!done && !currentConcept?.finalSummary && <LearningActions busy={busy} canFinish={Boolean(quantitative && currentConcept?.passed === 3 && review && session.assessment)} onAction={action => { void send(undefined, action) }} />}</>}{error && <p className="chat-error" role="alert">{error}</p>}</div></section></>}
+          })}{done && currentConcept && <div className="level-divider level-divider-final" role="status"><span>{currentConcept.finalSummary ? 'Analyze assessment finished.' : <>{levels[currentConcept.passed - 1]?.name} level {currentConcept.assessment?.readyToAdvance ? 'finished with skipped items' : 'passed'}!</>}</span>{!assignment && !currentConcept.finalSummary && currentConcept.passed < levels.length && <button type="button" className="level-divider-continue" disabled={busy} onClick={() => void raiseTarget(currentConcept, levels[currentConcept.passed].id)}>{busy ? 'Thinking' : `Continue to ${levels[currentConcept.passed].name}`}</button>}{nextConcept && <button type="button" className="level-divider-next" onClick={() => switchChat(nextConcept.id)}>Next concept: {nextConcept.name} →</button>}{sessionComplete(concepts) && currentConcept.passed < levels.length && <button type="button" className="level-divider-summary" onClick={() => navigate(`/summary?session=${encodeURIComponent(sessionId)}`)}>View session summary →</button>}</div>}</div><MessageQueue key={active} items={queue} editingId={editingQueuedId} status={queueStatus} canEdit={!done} onResume={session.queuePaused && !done && !awaitingGrades ? () => updateSession({ queuePaused: false }) : undefined} onEditingChange={id => setEditingQueued(id ? { conceptId: active, id } : null)} onDraggingChange={setDraggingQueued} onChange={next => updateSession({ queue: next })} onMove={(from, to) => updateSession({ queue: moveQueued(queue, from, to) })} />{done ? null : awaitingGrades ? <div className="chat-awaiting-grade">Sort all my papers to continue the conversation.</div> : <ChatComposer key={active} className="chat-composer" value={session.draft} onChange={draft => updateSession({ draft })} onSend={submitDraft} busy={false} sendLabel={busy || queue.length ? 'Queue' : 'Send'} menuActions={close => <ChatActionItems {...chatActionProps} onSelect={close} />} />}{!done && !currentConcept?.finalSummary && <LearningActions busy={busy} canFinish={Boolean(quantitative && currentConcept?.passed === 3 && review && session.assessment)} onAction={action => { void send(undefined, action) }} />}</>}{error && <p className="chat-error" role="alert">{error}</p>}</div></section>
+        {started && !isModuleEditor && showTutorial && <ChatTutorial appearance={appearance} conceptName={currentConcept?.name || title.trim()} conceptCount={concepts.length} onClose={() => finishOnboarding('chat')} />}</>}
       {!started && setupStep === 'class-type' && pendingLearningType && <LearningTypeChangeDialog learningType={pendingLearningType} onConfirm={confirmLearningTypeChange} onCancel={() => setPendingLearningType(null)} />}
     </main>
   }
@@ -906,7 +935,7 @@ export default function App({ account, onProfileUpdated, authMode }: { account: 
     </ConfirmDialog>}
     {survey.error && !isChatPage && <p className="account-error" role="alert">{survey.error}</p>}
     {renderPage()}
-
+    {showWelcome && <WelcomeDialog appearance={appearance} onClose={() => finishOnboarding('welcome')} />}
   </>
   return isAnalyticsPage || isAdminAIModelPage || isAdminCoursesPage || isCourseCreatePage || isCoursesPage || isModuleEditor || (isChatPage && !started) || isSummaryPage || isDashboardPage || isSessionsPage || page === '/profile' || page === '/settings' || page === '/character' || page === '/admin' || page === '/inbox' || page === '/salg' || isDeveloperPage ? <DashboardShell key={account.id} account={account} appearance={appearance} activePage={isDashboardPage ? '/dashboard' : isChatPage && !started ? '/sessions' : isSummaryPage ? sessionBackPath : page} onNavigate={navigateFromSidebar} onCustomizeAvatar={() => navigateFromSidebar('/character')}>{content}</DashboardShell> : content
 }

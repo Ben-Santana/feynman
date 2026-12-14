@@ -328,7 +328,7 @@ export function createApiServer({ query, hosted = false, env = process.env, prom
           if (assessment.complete || assessment.readyToAdvance) await accountService.topicReports.report?.(account, prepared.sessionId, { save: true, mode: 'completed', onlyIfComplete: true });
         } : undefined,
       });
-      return send(200, { ...result, ...(assessmentRecord ? { assessmentRecord: { id: assessmentRecord.id, sequence: assessmentRecord.sequence, goals: assessmentRecord.payload.goals } } : {}), ...(calls ? { calls } : {}) });
+      return send(200, { ...result, ...(assessmentRecord ? { assessmentRecord: { id: assessmentRecord.id, sequence: assessmentRecord.sequence, goals: assessmentRecord.payload.goals }, points: assessmentRecord.points } : {}), ...(calls ? { calls } : {}) });
     } catch (error) {
       console.error('Feynman API request failed', { method: req.method, error });
       return send(error instanceof AccountError || error instanceof PromptError || error instanceof AIError ? error.status : 502, { error: error.name === 'TimeoutError' ? 'The model took too long. Please retry.' : error.message, ...(calls ? { calls } : {}) }); }

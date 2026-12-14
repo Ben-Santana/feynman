@@ -1,5 +1,5 @@
 import { AccountError } from './accounts.js';
-import { assessmentPayload, attemptSummaryFromHistory, buildTopicReport, openSkippedGoals, eventKey, digest, researchCsv, csv, dataDictionary, levels } from './topicReports.js';
+import { assessmentPayload, attemptSummaryFromHistory, buildTopicReport, openSkippedGoals, pointAwardKeys, eventKey, digest, researchCsv, csv, dataDictionary, levels } from './topicReports.js';
 import { checklistItems } from '../../frontend/src/rubricChecklist.js';
 
 export const validUuid = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
@@ -26,7 +26,12 @@ export function createTopicReportService(getClient) {
       return { input: canonical, state, sessionId, key, previous, openSkips: openSkippedGoals(state, conceptId, input.level) };
     },
     async record(account, prepared, assessment, versions) {
-      return rpc('append_topic_assessment', { actor_id: account.id, target_session: prepared.sessionId, request_key: prepared.key, event_payload: assessmentPayload(prepared.input, assessment, { ...versions, rubric: digest(prepared.state.configuration) }) });
+      const event = await rpc('append_topic_assessment', { actor_id: account.id, target_session: prepared.sessionId, request_key: prepared.key, event_payload: assessmentPayload(prepared.input, assessment, { ...versions, rubric: digest(prepared.state.configuration) }) });
+      // Points are a reward on top of the turn, so a failure here must not lose the recorded assessment.
+      const points = await rpc('award_rubric_points', { actor_id: account.id, target_session: prepared.sessionId,
+        award_keys: pointAwardKeys(prepared.state.configuration, [...prepared.state.events.filter(e => e.id !== event.id), event]) })
+        .catch(error => { console.error('Could not award points:', error.message); return []; });
+      return { ...event, points };
     },
     async report(account, sessionId, { save = false, mode = 'early', snapshotId, onlyIfComplete = false } = {}) {
       if (!validUuid(sessionId)) throw new AccountError('Choose a valid session.', 400);

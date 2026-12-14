@@ -1,0 +1,61 @@
+.chat-back-points { display:flex; align-items:center; gap:8px; }
+.chat-points { position:relative; flex:none; font:500 0.9375rem/1 "Fredoka", ui-rounded, system-ui, sans-serif; }
+.chat-points-pill { position:relative; height:36px; padding:0 14px 0 12px; overflow:hidden; border:1px solid var(--border); border-radius:999px; background:var(--surface-raised); color:var(--foreground); }
+.chat-points-effects { position:absolute; inset:0; pointer-events:none; }
+.chat-points-effects > * { position:absolute; }
+.chat-points-ring { inset:0; border:2px solid var(--primary); border-radius:999px; opacity:0; }
+.chat-points-gain { top:50%; left:calc(100% + 8px); color:var(--primary); font-weight:600; white-space:nowrap; opacity:0; animation:chat-points-fade 1200ms ease-out both; }
+.chat-points-effects i { top:50%; left:50%; opacity:0; }
+[data-tier="level"] .chat-points-gain { font-size:1.0625rem; }
+[data-tier="concept"] .chat-points-gain { font-size:1.25rem; animation-duration:2600ms; }
+
+@keyframes chat-points-fade { 0%,100% { opacity:0; } 15%,70% { opacity:1; } }
+
+@media (prefers-reduced-motion:no-preference) {
+  /* Rubric item: a quick pop, one ring, and the amount drifting up. */
+  [data-tier="item"] .chat-points-pill { animation:chat-points-pop 420ms cubic-bezier(.34,1.56,.64,1); }
+  [data-tier="item"] .chat-points-ring { animation:chat-points-ring 600ms ease-out; }
+  [data-tier="item"] .chat-points-gain { animation:chat-points-rise 1200ms cubic-bezier(.2,.8,.2,1) both; }
+  .chat-points[data-tier] .points-dot { animation:chat-points-dot 500ms cubic-bezier(.34,1.56,.64,1); }
+
+  /* Level: a bigger pop with a shine across the pill and a burst of sparks. */
+  [data-tier="level"] .chat-points-pill { animation:chat-points-pop-level 640ms cubic-bezier(.34,1.56,.64,1), chat-points-flash 1200ms ease-out; }
+  [data-tier="level"] .chat-points-pill::after, [data-tier="concept"] .chat-points-pill::after { content:""; position:absolute; inset:0; background:linear-gradient(105deg, transparent 30%, color-mix(in srgb, var(--primary) 32%, transparent) 50%, transparent 70%); transform:translateX(-100%); animation:chat-points-shine 760ms 120ms ease-out; }
+  [data-tier="level"] .chat-points-ring { --grow:1.7; animation:chat-points-ring 800ms ease-out; }
+  [data-tier="level"] .chat-points-gain { animation:chat-points-rise-level 1700ms cubic-bezier(.2,.8,.2,1) both; }
+  [data-tier="level"] .chat-points-effects i { width:6px; height:6px; margin:-3px; border-radius:50%; background:var(--color); animation:chat-points-spark 720ms var(--delay) cubic-bezier(.15,.8,.3,1) both; }
+
+  /* Concept: the pill fills with colour and wobbles while confetti falls. */
+  [data-tier="concept"] .chat-points-pill { animation:chat-points-pop-concept 900ms cubic-bezier(.34,1.56,.64,1), chat-points-fill 2400ms ease-out; }
+  [data-tier="concept"] .chat-points-pill .points-dot { animation:chat-points-dot 500ms cubic-bezier(.34,1.56,.64,1), chat-points-dot-fill 2400ms ease-out; }
+  [data-tier="concept"] .chat-points-pill::after { background:linear-gradient(105deg, transparent 30%, color-mix(in srgb, var(--white) 55%, transparent) 50%, transparent 70%); animation:chat-points-shine 900ms 200ms ease-out 2; }
+  [data-tier="concept"] .chat-points-ring { --grow:2.2; border-width:3px; animation:chat-points-ring 1000ms ease-out; }
+  [data-tier="concept"] .chat-points-ring-late { --grow:2.8; animation-delay:220ms; }
+  [data-tier="concept"] .chat-points-gain { animation:chat-points-rise-concept 2600ms cubic-bezier(.2,.8,.2,1) both; }
+  [data-tier="concept"] .chat-points-effects i { width:var(--width); height:var(--height); border-radius:2px; background:var(--color); animation:chat-points-confetti var(--time) var(--delay) linear both; }
+}
+
+@keyframes chat-points-pop { 40% { transform:scale(1.12); } }
+@keyframes chat-points-pop-level { 30% { transform:scale(1.22) rotate(-3deg); } 60% { transform:scale(1.06) rotate(2deg); } }
+@keyframes chat-points-pop-concept { 20% { transform:scale(1.32) rotate(-6deg); } 40% { transform:scale(1.18) rotate(5deg); } 60% { transform:scale(1.24) rotate(-3deg); } 80% { transform:scale(1.04) rotate(1deg); } }
+@keyframes chat-points-dot { 40% { transform:scale(1.9); } }
+@keyframes chat-points-flash { 0%,45% { border-color:var(--primary); box-shadow:var(--shadow-primary); } }
+@keyframes chat-points-fill { 0%,70% { border-color:var(--primary); background:var(--primary); color:var(--primary-foreground); box-shadow:var(--shadow-primary); } }
+@keyframes chat-points-dot-fill { 0%,70% { background:var(--primary-foreground); } }
+@keyframes chat-points-shine { to { transform:translateX(100%); } }
+@keyframes chat-points-ring { 0% { opacity:.9; transform:scale(1); } 100% { opacity:0; transform:scale(var(--grow, 1.35), calc(1 + (var(--grow, 1.35) - 1) * 2)); } }
+@keyframes chat-points-rise { 0% { opacity:0; transform:translateY(-20%); } 18% { opacity:1; transform:translateY(-50%); } 70% { opacity:1; } 100% { opacity:0; transform:translateY(-140%); } }
+@keyframes chat-points-rise-level { 0% { opacity:0; transform:translateY(-20%) scale(.6); } 14% { opacity:1; transform:translateY(-50%) scale(1.25); } 26% { transform:translateY(-50%) scale(1); } 75% { opacity:1; transform:translateY(-70%); } 100% { opacity:0; transform:translateY(-160%); } }
+@keyframes chat-points-rise-concept { 0% { opacity:0; transform:translateY(-20%) scale(.4) rotate(-12deg); } 10% { opacity:1; transform:translateY(-50%) scale(1.5) rotate(6deg); } 18% { transform:translateY(-50%) scale(1.1) rotate(-3deg); } 26% { transform:translateY(-50%) scale(1.2) rotate(0); } 80% { opacity:1; transform:translateY(-60%) scale(1.2); } 100% { opacity:0; transform:translateY(-150%) scale(1.2); } }
+@keyframes chat-points-spark { 0% { opacity:1; transform:translate(0, 0) scale(1); } 70% { opacity:1; } 100% { opacity:0; transform:translate(var(--x), var(--y)) scale(.3); } }
+@keyframes chat-points-confetti {
+  0% { opacity:1; transform:translate(0, 0) rotate(0); animation-timing-function:cubic-bezier(.1,.7,.4,1); }
+  30% { opacity:1; transform:translate(calc(var(--x) * .7), var(--peak)) rotate(calc(var(--spin) * .4)); animation-timing-function:cubic-bezier(.5,0,.9,.6); }
+  85% { opacity:1; }
+  100% { opacity:0; transform:translate(var(--x), var(--fall)) rotate(var(--spin)); }
+}
+
+@media (max-width:700px) {
+  .chat-nav-started > .chat-back-points { position:absolute; top:calc(env(safe-area-inset-top, 0px) + 16px); left:12px; }
+  .chat-points-pill { height:32px; padding:0 12px 0 10px; }
+}

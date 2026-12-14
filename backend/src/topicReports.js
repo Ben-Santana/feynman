@@ -13,6 +13,25 @@ export function assignedGoals(configuration) {
     checklistItems(concept.rubric[level]).map((text, index) => ({ id: criterionId(concept.id, level, index), conceptId: concept.id, concept: concept.name, level, text }))));
 }
 
+// What a session has earned so far: every rubric item ever demonstrated, each
+// level whose items are all demonstrated, and each concept whose levels are all
+// done. A skipped item earns nothing and holds back its level until it is
+// demonstrated. The keys are stored once each, so re-sending them is harmless.
+export function pointAwardKeys(configuration, events) {
+  const shown = new Set(events.flatMap(event => event.payload.goals.filter(g => g.status === 'demonstrated').map(g => g.id)));
+  const goals = assignedGoals(configuration);
+  const keys = goals.filter(g => shown.has(g.id)).map(g => `item:${g.id}`);
+  for (const concept of configuration.concepts) {
+    const done = levels.slice(0, levels.indexOf(concept.target) + 1).map(level => {
+      const items = goals.filter(g => g.conceptId === concept.id && g.level === level);
+      return items.length > 0 && items.every(g => shown.has(g.id)) && level;
+    });
+    keys.push(...done.filter(Boolean).map(level => `level:${concept.id}:${level}`));
+    if (done.length && done.every(Boolean)) keys.push(`concept:${concept.id}`);
+  }
+  return keys;
+}
+
 // Only validated citations and an explicit, fair, substantive judgment can earn
 // points. Missing/ambiguous/technically invalid evidence stays outside the score.
 export function scoreJudgment(judgment, skipped = false) {

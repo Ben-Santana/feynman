@@ -1,0 +1,73 @@
+/* First-visit welcome */
+.welcome-dialog { width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); margin: auto; padding: 0 28px 28px; overflow-x: hidden; overflow-y: auto; border: 1px solid var(--border); border-radius: 24px; background: var(--background); color: var(--foreground); box-shadow: 0 24px 90px #0004; font-family: "Fredoka", ui-rounded, system-ui, sans-serif; text-align: center; }
+.welcome-dialog[open] { animation: welcome-in .42s cubic-bezier(.34, 1.3, .64, 1) both; }
+.welcome-dialog::backdrop { background: #14141499; animation: welcome-backdrop .3s ease both; }
+.welcome-stage { display: flex; justify-content: center; height: 132px; margin: 0 -28px 54px; background: var(--surface); }
+.welcome-avatar { width: 156px; margin-top: 22px; }
+.welcome-dialog h2 { margin: 0; font-size: 1.625rem; font-weight: 500; line-height: 1.3; }
+.welcome-dialog > p { margin: 8px 0 0; color: var(--muted-foreground); font-size: 1rem; line-height: 1.5; }
+.welcome-steps { display: grid; gap: 12px; margin: 22px 0 0; padding: 0; list-style: none; text-align: left; }
+.welcome-steps li { display: grid; grid-template-columns: 28px 1fr; gap: 12px; align-items: start; animation: welcome-step .4s ease-out both; }
+.welcome-steps li:nth-child(1) { animation-delay: .3s; }
+.welcome-steps li:nth-child(2) { animation-delay: .42s; }
+.welcome-steps li:nth-child(3) { animation-delay: .54s; }
+.welcome-steps li > span { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--surface); color: var(--primary); font-size: .875rem; font-weight: 600; }
+.welcome-steps p { margin: 0; padding-top: 2px; font-size: .9375rem; line-height: 1.5; }
+.welcome-steps strong { font-weight: 600; }
+.welcome-ok { width: 100%; margin-top: 24px; cursor: pointer; }
+.welcome-ok:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+@keyframes welcome-in { from { opacity: 0; transform: translateY(18px) scale(.95); } }
+@keyframes welcome-backdrop { from { opacity: 0; } }
+@keyframes welcome-step { from { opacity: 0; transform: translateY(8px); } }
+
+/* Chat tutorial. The dialog itself is clear: the spotlight's shadow dims the page around its target. */
+.chat-tutorial { position: fixed; inset: 0; width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; overflow: hidden; border: 0; background: transparent; color: var(--foreground); font-family: "Fredoka", ui-rounded, system-ui, sans-serif; opacity: 0; transition: opacity .24s ease; }
+.chat-tutorial[data-settled="true"] { opacity: 1; }
+.chat-tutorial::backdrop { background: transparent; }
+.chat-tutorial:focus { outline: none; }
+.tutorial-spot { position: fixed; border-radius: 18px; box-shadow: 0 0 0 200vmax #141414b8; pointer-events: none; }
+.tutorial-spot[data-round="true"] { border-radius: 999px; }
+.tutorial-spot::after { content: ""; position: absolute; inset: -2px; border: 2px solid var(--primary); border-radius: inherit; animation: tutorial-ring 1.8s ease-in-out infinite; }
+.tutorial-pointer, .tutorial-guide, .tutorial-checklist.concept-checklist { position: fixed; top: 0; left: 0; }
+.tutorial-pointer { width: 28px; height: 28px; color: var(--white); }
+.tutorial-pointer svg { display: block; width: 100%; height: 100%; animation: tutorial-point 1s ease-in-out infinite; }
+/* The arrow turns inside its holder, so the turn does not swing the holder's position. */
+.tutorial-pointer span { display: block; width: 100%; height: 100%; }
+.tutorial-pointer[data-side="above"] span { rotate: 180deg; }
+.tutorial-pointer[data-side="right"] span { rotate: -90deg; }
+.tutorial-pointer[data-side="left"] span { rotate: 90deg; }
+.tutorial-pointer[data-side="over"] { visibility: hidden; }
+.tutorial-checklist.concept-checklist { width: min(300px, calc(100vw - 24px)); min-height: 168px; overflow: hidden; animation: tutorial-pop .3s cubic-bezier(.34, 1.3, .64, 1) both; }
+.tutorial-checklist li[data-state="done"] .concept-checklist-mark { animation: tutorial-check .36s cubic-bezier(.34, 1.6, .64, 1); }
+.tutorial-guide { display: flex; align-items: flex-end; gap: 10px; width: min(440px, calc(100vw - 24px)); }
+.chat-tutorial[data-glide="true"] :is(.tutorial-guide, .tutorial-pointer) { transition: transform .55s cubic-bezier(.3, 1.15, .5, 1); }
+.chat-tutorial[data-glide="true"] .tutorial-spot { transition: left .5s cubic-bezier(.4, 0, .2, 1), top .5s cubic-bezier(.4, 0, .2, 1), width .5s cubic-bezier(.4, 0, .2, 1), height .5s cubic-bezier(.4, 0, .2, 1), border-radius .5s ease; }
+.tutorial-character { flex: none; width: 84px; filter: drop-shadow(0 6px 14px #14141440); }
+.tutorial-bubble { position: relative; flex: 1; min-width: 0; padding: 16px 18px 14px; border-radius: 20px 20px 20px 6px; background: var(--surface-raised); box-shadow: 0 10px 36px #14141440; }
+.tutorial-bubble::before { content: ""; position: absolute; left: -6px; bottom: 12px; width: 14px; height: 14px; border-radius: 3px; background: inherit; rotate: 45deg; }
+.tutorial-speaker { margin: 0; padding-right: 48px; color: var(--primary); font-size: .8125rem; font-weight: 600; }
+.tutorial-text { margin: 4px 0 0; font-size: 1rem; line-height: 1.55; }
+.tutorial-text span { display: inline-block; animation: tutorial-word .34s ease-out both; animation-delay: calc(var(--i) * 28ms + 140ms); }
+.tutorial-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; }
+.tutorial-dots { display: flex; gap: 5px; }
+.tutorial-dots i { width: 6px; height: 6px; border-radius: 999px; background: var(--surface-hover); transition: width .3s ease, background-color .3s ease; }
+.tutorial-dots i[data-current="true"] { width: 18px; background: var(--primary); }
+.tutorial-buttons { display: flex; gap: 8px; }
+.tutorial-buttons button { white-space: nowrap; padding: 8px 16px; border-radius: 12px; font-size: .875rem; cursor: pointer; }
+.tutorial-skip { position: absolute; top: 10px; right: 10px; padding: 4px 8px; border-radius: 8px; color: var(--muted-foreground); font-size: .8125rem; cursor: pointer; }
+.tutorial-skip:hover { background: var(--surface); color: var(--foreground); }
+.chat-tutorial button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+@keyframes tutorial-ring { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(1.035); } }
+@keyframes tutorial-point { 0%, 100% { transform: translateY(3px); } 50% { transform: translateY(-4px); } }
+@keyframes tutorial-word { from { opacity: 0; transform: translateY(6px); } }
+@keyframes tutorial-pop { from { opacity: 0; scale: .92; } }
+@keyframes tutorial-check { from { transform: scale(.4); } }
+@media (max-width: 480px) {
+  .tutorial-guide { gap: 6px; }
+  .tutorial-character { width: 56px; }
+  .tutorial-bubble { padding: 14px 14px 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .welcome-dialog[open], .welcome-dialog::backdrop, .welcome-steps li, .tutorial-spot::after, .tutorial-pointer svg, .tutorial-checklist.concept-checklist, .tutorial-checklist li[data-state="done"] .concept-checklist-mark, .tutorial-text span { animation: none; }
+  .chat-tutorial, .chat-tutorial[data-glide="true"] :is(.tutorial-guide, .tutorial-pointer, .tutorial-spot), .tutorial-dots i { transition: none; }
+}

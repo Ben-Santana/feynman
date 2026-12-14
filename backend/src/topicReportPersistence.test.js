@@ -67,24 +67,36 @@ test('server persistence freezes configuration, deduplicates retries, preserves 
   assert.ok(roster.content.includes(`${student}@example.com`)); assert.ok(roster.content.includes(report.report.researchCode));
 });
 
-test('a completed topic awards 100 points once, even after a restart', async t => {
+test('points are earned per rubric item, level and concept, once each', async t => {
   const f = await fixture(t);
   const points = async () => { await f.as(student); const { wallet } = await f.one('select public.cosmetic_wallet() as wallet'); await f.db.exec('reset role'); return wallet.points; };
-  await f.service.record(f.account, await f.service.prepare(f.account, f.input), { ...f.assessment, complete: false }, { prompt: 'v1' });
-  await f.service.report(f.account, f.session.id, { save: true, mode: 'early' });
-  assert.equal(await points(), 0, 'an early finish earns nothing');
+  const kinds = record => record.points.map(award => award.kind).sort();
+  const one = { ...f.assessment, complete: false, criteria: [f.assessment.criteria[0], { ...f.assessment.criteria[1], status: 'missing', evidence: [] }],
+    refined: { ...f.assessment.refined, judgments: f.assessment.refined.judgments.filter(j => j.criterionId !== 'criterion_2') } };
+  const first = await f.service.record(f.account, await f.service.prepare(f.account, f.input), one, { prompt: 'v1' });
+  assert.deepEqual(kinds(first), ['item']);
+  assert.equal(await points(), 10);
 
-  await f.service.record(f.account, await f.service.prepare(f.account, { ...f.input, messages: [...f.input.messages, { role: 'user', content: 'Energy is the capacity to do work.' }] }), f.assessment, { prompt: 'v1' });
+  const more = { ...f.input, messages: [...f.input.messages, { role: 'user', content: 'Energy is the capacity to do work.' }] };
+  const second = await f.service.record(f.account, await f.service.prepare(f.account, more), f.assessment, { prompt: 'v1' });
+  assert.deepEqual(kinds(second), ['concept', 'item', 'level']);
+  assert.equal(await points(), 90, 'two items, the level and the concept');
+  assert.deepEqual((await f.service.record(f.account, await f.service.prepare(f.account, more), f.assessment, { prompt: 'v1' })).points, [], 'a retry pays nothing');
   await f.service.report(f.account, f.session.id, { save: true, mode: 'completed' });
-  await f.service.report(f.account, f.session.id, { save: true, mode: 'completed' });
-  assert.equal(await points(), 100);
+  assert.equal(await points(), 90, 'finishing the topic adds nothing more');
 
   await f.as(student);
   const fresh = await f.one('select * from public.restart_course_module($1,$2)', [moduleId, f.session.id]);
   await f.db.exec('reset role');
   await f.service.record(f.account, await f.service.prepare(f.account, { ...f.input, assignmentSessionId: fresh.id }), f.assessment, { prompt: 'v1' });
   await f.service.report(f.account, fresh.id, { save: true, mode: 'completed' });
-  assert.equal(await points(), 100, 'a restarted topic does not pay twice');
+  assert.equal(await points(), 90, 'a restarted topic does not pay twice');
+});
+
+test('a topic already paid as a whole earns no item points', async t => {
+  const f = await fixture(t);
+  await f.db.query('insert into public.point_awards(student_id,module_id) values($1,$2)', [student, moduleId]);
+  assert.deepEqual((await f.service.record(f.account, await f.service.prepare(f.account, f.input), f.assessment, { prompt: 'v1' })).points, []);
 });
 
 test('restarting an assigned module keeps its previous report and resumes a clean attempt', async t => {
