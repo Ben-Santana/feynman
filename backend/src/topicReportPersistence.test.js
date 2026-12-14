@@ -155,6 +155,20 @@ test('research exports exclude unsigned exempt accounts while reports remain ava
   assert.equal(exported.content.trim().split('\r\n').length, 1);
 });
 
+test('a personal topic earns points, kept apart from course topics', async t => {
+  const f = await fixture(t);
+  const id = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const document = structuredClone(configuration); document.session.started = true;
+  document.session.concepts[0].messages = [];
+  await f.db.query('insert into public.learning_sessions(owner_id,id,title,document) values($1,$2,$3,$4)', [student, id, 'Energy', document]);
+  const input = { ...f.input, assignmentSessionId: undefined, assignmentConceptId: undefined, sessionId: id, conceptId: 'energy' };
+  const record = input => f.service.prepare(f.account, input).then(prepared => f.service.record(f.account, prepared, f.assessment, { prompt: 'v1' }));
+  assert.equal((await record(input)).points.reduce((sum, award) => sum + award.points, 0), 90);
+  assert.deepEqual((await record(input)).points, [], 'a retry pays nothing');
+  assert.equal((await record(f.input)).points.reduce((sum, award) => sum + award.points, 0), 90, 'the course topic with the same rubric still pays');
+  assert.deepEqual((await f.db.query('select distinct module_id from public.point_awards order by 1')).rows.map(row => row.module_id), [moduleId, id]);
+});
+
 test('personal topics can extend their target while previously scored goals remain fixed', async t => {
   const f = await fixture(t);
   const id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
