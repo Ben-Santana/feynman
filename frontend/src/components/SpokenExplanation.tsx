@@ -13,7 +13,8 @@ type Snapshot = { seconds: number; image: string }
 type Gap = { at: number; seconds: number }
 type Segment = { start: number; end: number; text: string }
 type Hole = { seconds: number; claim: string; problem: string; question: string }
-type Result = { duration: number; segments: Segment[]; review: { verdict: string; ready: boolean; holes: Hole[] } }
+type Review = { verdict: string; suggestions: string; ready: boolean; holes: Hole[] }
+type Result = { duration: number; segments: Segment[]; review: Review }
 // Draw on the built-in board, or point a webcam at a real one.
 type Mode = 'board' | 'camera'
 type Phase = 'idle' | 'recording' | 'reviewing' | 'reviewed' | 'submitted'
@@ -56,6 +57,12 @@ export function SpokenExplanation({ fetcher = accountFetch }: { fetcher?: typeof
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [result, setResult] = useState<Result | null>(null)
+  // The last review, kept at hand while the student records again.
+  const [feedback, setFeedback] = useState<Review | null>(null)
+  const [feedbackOpen, setFeedbackOpen] = useState(false)
+  // Questions still to cover; the student removes each one once it is explained.
+  const [questions, setQuestions] = useState<string[]>([])
+  const [preview, setPreview] = useState('')
   const board = useRef<WhiteboardHandle>(null)
   const recorder = useRef<MediaRecorder | null>(null)
   const startedAt = useRef(0)
@@ -199,13 +206,15 @@ export function SpokenExplanation({ fetcher = accountFetch }: { fetcher?: typeof
       setError(errorText(reason)); setPhase('idle')
     }
   }
-  function reset() {
+  function reset(keep: Review | null = null) {
     request.current?.abort()
+    if (keep !== feedback) setQuestions(keep?.holes.map(hole => hole.question) ?? [])
+    setFeedback(keep); setFeedbackOpen(false); setPreview('')
     shots.current = []; setSnapshots([]); setResult(null); setElapsed(0); setError(''); setNotice(''); setQuiet(false); setPhase('idle')
   }
   function close() {
     if (recorder.current && recorder.current.state !== 'inactive') { discard.current = true; listening.current(); recorder.current.stop() }
-    if (phase === 'recording' || phase === 'reviewing') reset()
+    if (phase === 'recording' || phase === 'reviewing') reset(feedback)
     stopCamera(); setMode('board'); setOpen(false)
   }
 
@@ -229,6 +238,16 @@ export function SpokenExplanation({ fetcher = accountFetch }: { fetcher?: typeof
           <button type="button" aria-pressed={mode === 'board'} onClick={() => void choose('board')}>Whiteboard</button>
           <button type="button" aria-pressed={mode === 'camera'} onClick={() => void choose('camera')}>Webcam</button>
         </div>
+        {feedback && (phase === 'idle' || recording) && <div className={mode === 'camera' ? 'explain-feedback is-camera' : 'explain-feedback'}>
+          <button type="button" className="explain-feedback-toggle" aria-expanded={feedbackOpen} aria-controls="explain-feedback" onClick={() => setFeedbackOpen(value => !value)}>{feedbackOpen ? 'Hide feedback' : 'Feedback'}</button>
+          {feedbackOpen && <ul id="explain-feedback">
+            <li><h3>Suggestions</h3><p>{feedback.suggestions}</p></li>
+            {questions.map(question => <li key={question} className="explain-feedback-question">
+              <p>{question}</p>
+              <button type="button" aria-label={`Remove question: ${question}`} onClick={() => setQuestions(current => current.filter(item => item !== question))}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+            </li>)}
+          </ul>}
+        </div>}
         <button type="button" className="explain-close" onClick={close}>Close</button>
         {(phase === 'idle' || recording) && <div className={mode === 'camera' ? 'explain-controls is-camera' : 'explain-controls'}>
           {(notice || error || quiet) && <p className={error ? 'explain-notice is-error' : 'explain-notice'} role={error ? 'alert' : 'status'}>{error || notice || 'Silence is not being recorded.'}</p>}
@@ -249,6 +268,8 @@ export function SpokenExplanation({ fetcher = accountFetch }: { fetcher?: typeof
           <div className="explain-review-scroll">
             <h2>{topic.trim()}</h2>
             <p className="explain-verdict">{result.review.verdict}</p>
+            <h3>Suggestions</h3>
+            <p>{result.review.suggestions}</p>
             <h3>Holes <span>{result.review.holes.length}</span></h3>
             {!result.review.holes.length && <p className="explain-muted">None found.</p>}
             <ol className="explain-holes">{result.review.holes.map((hole, index) => <li key={index}>
@@ -260,16 +281,19 @@ export function SpokenExplanation({ fetcher = accountFetch }: { fetcher?: typeof
             <h3>Recording <span>{clock(result.duration)}</span></h3>
             <ol className="explain-timeline">{timeline.map((item, index) => <li key={index}>
               <span className="explain-stamp">{clock(item.seconds)}</span>
-              {item.image ? <img src={item.image} alt={`Snapshot at ${clock(item.seconds)}`} /> : <p>{item.text}</p>}
+              {item.image
+                ? <button type="button" className="explain-thumb" aria-label={`Enlarge snapshot at ${clock(item.seconds)}`} onMouseEnter={() => setPreview(item.image)} onMouseLeave={() => setPreview('')} onFocus={() => setPreview(item.image)} onBlur={() => setPreview('')}><img src={item.image} alt="" /></button>
+                : <p>{item.text}</p>}
             </li>)}</ol>
           </div>
           <footer>
             {phase === 'submitted'
-              ? <><p className="explain-muted" role="status">Submitted. This draft does not save or grade it.</p><button type="button" className="explain-secondary" onClick={reset}>Start over</button></>
-              : <><button type="button" className="explain-secondary" onClick={reset}>Record again</button><button type="button" className="send-button" onClick={() => setPhase('submitted')}>Submit</button></>}
+              ? <><p className="explain-muted" role="status">Submitted. This draft does not save or grade it.</p><button type="button" className="explain-secondary" onClick={() => reset()}>Start over</button></>
+              : <><button type="button" className="explain-secondary" onClick={() => reset(result.review)}>Record again</button><button type="button" className="send-button" onClick={() => setPhase('submitted')}>Submit</button></>}
           </footer>
         </>}
       </aside>}
+      {preview && <div className="explain-preview"><img src={preview} alt="" /></div>}
     </div>, document.body)}
   </div>
 }

@@ -34,12 +34,13 @@ For each hole:
 Never state the correct answer or supply the missing step. The student will record again and must repair it themselves.
 
 verdict: two or three sentences giving your overall judgment of how well the student understands the topic.
+suggestions: two to four sentences of general advice for the next recording, about the explanation as a whole rather than any single hole: its order, depth, pacing, precision of language, or use of the board. Like the holes, it must not give away an answer.
 ready: true only when no hole would cost the student credit.`;
 
 export const explanationResponse = {
   name: 'review_spoken_explanation', description: 'Return the examiner\'s judgment of a spoken explanation and the holes in it.',
-  schema: { type: 'object', additionalProperties: false, required: ['verdict', 'ready', 'holes'], properties: {
-    verdict: { type: 'string' }, ready: { type: 'boolean' },
+  schema: { type: 'object', additionalProperties: false, required: ['verdict', 'suggestions', 'ready', 'holes'], properties: {
+    verdict: { type: 'string' }, suggestions: { type: 'string' }, ready: { type: 'boolean' },
     holes: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['seconds', 'claim', 'problem', 'question'], properties: {
       seconds: { type: 'number' }, claim: { type: 'string' }, problem: { type: 'string' }, question: { type: 'string' },
     } } },
@@ -101,7 +102,7 @@ export function validateReview(raw, duration) {
     seconds: typeof hole?.seconds === 'number' && Number.isFinite(hole.seconds) ? Math.min(Math.max(0, hole.seconds), duration) : fail(),
     claim: text(hole.claim), problem: text(hole.problem), question: text(hole.question),
   }));
-  return { verdict: text(raw.verdict), ready: raw.ready && !holes.length, holes };
+  return { verdict: text(raw.verdict), suggestions: text(raw.suggestions), ready: raw.ready && !holes.length, holes };
 }
 
 export async function reviewExplanation(input, query, transcribe, { signal } = {}) {

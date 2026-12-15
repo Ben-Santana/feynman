@@ -17,6 +17,23 @@
 .explain-modes button[aria-pressed="true"] { background: var(--muted); color: var(--foreground); }
 .explain-modes button:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 .explain-controls.is-camera { bottom: 16px; }
+/* Bottom right, above the tool tray; the cards stack upward from the button. */
+.explain-feedback { position: absolute; z-index: 3; right: 16px; bottom: 80px; display: flex; flex-direction: column-reverse; align-items: flex-end; gap: 8px; width: min(340px, calc(100% - 32px)); max-height: calc(100% - 150px); pointer-events: none; }
+.explain-feedback.is-camera { bottom: 16px; }
+.explain-feedback > * { pointer-events: auto; }
+.explain-feedback-toggle { min-height: 44px; box-shadow: 0 2px 5px #14141418, 0 8px 22px #1414141a; flex: none; padding: 0 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-raised); color: var(--foreground); font: inherit; font-size: 0.8125rem; cursor: pointer; }
+.explain-feedback-toggle:hover { background: var(--muted); }
+/* The padding holds each card's whole shadow, so the scroller's edge never cuts one off. */
+.explain-feedback ul { display: flex; flex-direction: column; gap: 8px; box-sizing: content-box; width: 100%; min-height: 0; margin: 0 -16px -8px; padding: 16px 16px 8px; overflow-y: auto; list-style: none; }
+.explain-feedback li { padding: 12px 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-raised); font-size: 0.8125rem; line-height: 1.5; box-shadow: 0 1px 2px #14141414, 0 4px 10px #1414140f; }
+.explain-feedback h3 { margin: 0 0 4px; font-size: 0.75rem; font-weight: 500; color: var(--muted-foreground); }
+.explain-feedback p { margin: 0; }
+.explain-feedback-question { display: flex; align-items: flex-start; gap: 8px; }
+.explain-feedback-question p { flex: 1; font-weight: 500; }
+.explain-feedback-question button { flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin: -4px -6px -4px 0; border: 0; border-radius: 8px; background: none; color: var(--muted-foreground); cursor: pointer; }
+.explain-feedback-question button:hover { background: var(--muted); color: var(--foreground); }
+.explain-feedback-question svg { width: 14px; height: 14px; }
+.explain-feedback :is(.explain-feedback-toggle, .explain-feedback-question button):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .explain-close { position: absolute; z-index: 3; top: 12px; right: 12px; padding: 8px 14px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface-raised); color: var(--foreground); font: inherit; font-size: 0.8125rem; cursor: pointer; }
 .explain-close:hover { background: var(--muted); }
 
@@ -53,8 +70,14 @@
 .explain-holes blockquote { margin: 0; padding-left: 10px; border-left: 2px solid var(--border); color: var(--muted-foreground); }
 .explain-question { font-weight: 500; }
 .explain-stamp { color: var(--muted-foreground); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
-.explain-timeline li { display: grid; grid-template-columns: 36px 1fr; gap: 8px; align-items: baseline; }
-.explain-timeline img { display: block; max-width: 100%; border: 1px solid var(--border); border-radius: 10px; background: #fff; }
+.explain-timeline li { display: grid; grid-template-columns: 36px 1fr; gap: 8px; align-items: start; }
+.explain-thumb { justify-self: start; padding: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: #fff; cursor: zoom-in; }
+.explain-thumb img { display: block; width: 96px; height: 64px; object-fit: contain; }
+.explain-thumb:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+/* Fills the board area beside the review and centers the image in it, so the
+   image always fits whatever its shape and is never clipped by the scrolling list. */
+.explain-preview { position: absolute; z-index: 5; inset: 16px calc(min(420px, 100%) + 16px) 16px 16px; display: grid; place-items: center; pointer-events: none; }
+.explain-preview img { min-width: 0; min-height: 0; max-width: 100%; max-height: 100%; object-fit: contain; border: 1px solid var(--border); border-radius: 12px; background: #fff; box-shadow: 0 2px 5px #14141424, 0 12px 40px #14141433; }
 .explain-review footer { display: flex; align-items: center; justify-content: flex-end; gap: 16px; padding: 14px 20px; border-top: 1px solid var(--border); }
 .explain-review footer .send-button { cursor: pointer; font-family: inherit; }
 .explain-secondary { padding: 8px 0; border: 0; background: none; color: var(--muted-foreground); font: inherit; font-size: 0.8125rem; cursor: pointer; }
@@ -62,4 +85,5 @@
 @media (max-width: 760px) {
   .explain-board { flex-direction: column; }
   .explain-review { width: 100%; height: 60%; border-left: 0; border-top: 1px solid var(--border); }
+  .explain-preview { inset: 16px 16px calc(60% + 16px) 16px; }
 }
