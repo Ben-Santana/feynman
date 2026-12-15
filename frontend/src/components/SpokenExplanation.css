@@ -46,16 +46,23 @@
 .explain-record:disabled, .explain-snapshot:disabled { opacity: .5; cursor: default; }
 .explain-record.is-recording { border-color: var(--primary); }
 .explain-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--primary); }
-.is-recording .explain-dot { border-radius: 2px; animation: explain-pulse 1.4s ease-in-out infinite; }
-.is-recording .explain-dot.is-quiet { animation: none; opacity: .35; }
+.is-recording .explain-dot { border-radius: 2px; }
+/* Stop stays in front while Snapshot and the voice wave slide out from behind it. */
+.explain-record { position: relative; z-index: 1; }
+.explain-emerge { animation: explain-emerge .28s cubic-bezier(.2, .8, .2, 1) both; }
+.explain-wave.explain-emerge { animation-delay: .06s; }
+@keyframes explain-emerge { from { opacity: 0; transform: translateX(-72px); } }
+/* Each bar is one moment of microphone level: red was heard as speech, gray was not. */
+.explain-wave { display: inline-flex; align-items: center; gap: 2px; height: 44px; padding: 0 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-raised); box-shadow: 0 2px 5px #14141418, 0 8px 22px #1414141a; }
+.explain-wave i { width: 3px; height: 10%; min-height: 3px; max-height: 28px; border-radius: 2px; background: #a3a3a3; transition: height .08s linear; }
+.explain-wave i.is-heard { background: var(--primary); }
 .explain-time { font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
 .explain-snapshot svg { width: 20px; height: 20px; }
 .explain-count { min-width: 20px; padding: 1px 6px; border-radius: 10px; background: var(--primary); color: var(--primary-foreground); font-size: 0.75rem; text-align: center; }
 .explain-notice { margin: 0; padding: 7px 11px; border-radius: 10px; background: var(--surface-raised); border: 1px solid var(--border); font-size: 0.8125rem; line-height: 1.4; }
 .explain-notice.is-error { background: var(--red-soft); border-color: transparent; color: var(--primary); }
 .explain-board :is(.explain-close, .explain-record, .explain-snapshot, .explain-secondary):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-@keyframes explain-pulse { 50% { opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { .is-recording .explain-dot { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .explain-emerge { animation: none; } .explain-wave i { transition: none; } }
 
 .explain-review { display: flex; flex-direction: column; flex: none; width: min(420px, 100%); border-left: 1px solid var(--border); background: var(--surface-raised); font-size: 0.875rem; line-height: 1.55; }
 .explain-review > :first-child:not(.explain-review-scroll) { margin: auto; }

@@ -28,6 +28,8 @@ const silenceSeconds = 3
 // Root-mean-square level below which the microphone counts as silent. Kept low
 // so quiet speech is never dropped; browsers already suppress background noise.
 const silenceLevel = .008
+// Bars in the voice wave; one is added every 50 ms, so it shows the last 1.4 seconds.
+const waveBars = 28
 const now = () => performance.now()
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
 const errorText = (error: unknown) => error instanceof Error ? error.name === 'TimeoutError' ? 'The review took too long. Please retry.' : error.message : 'The request failed. Please retry.'
@@ -70,6 +72,7 @@ export function SpokenExplanation({ fetcher = accountFetch }: { fetcher?: typeof
   const discard = useRef(false)
   const gaps = useRef<Gap[]>([])
   const listening = useRef(() => {})
+  const wave = useRef<HTMLSpanElement>(null)
   const request = useRef<AbortController | null>(null)
   const stopRef = useRef(() => {})
 
@@ -162,9 +165,21 @@ export function SpokenExplanation({ fetcher = accountFetch }: { fetcher?: typeof
       gaps.current.push({ at: (pausedAt - startedAt.current) / 1000 - removed, seconds: (now() - pausedAt) / 1000 })
       removed += (now() - pausedAt) / 1000; pausedAt = 0
     }
+    const levels: number[] = []
     const meter = setInterval(() => {
       analyser.getFloatTimeDomainData(samples)
       const level = Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length)
+      // Draw the wave straight to the page; a render every 50 ms would be wasteful.
+      levels.push(level)
+      if (levels.length > waveBars) levels.shift()
+      const bars = wave.current?.children
+      for (let index = 0; bars && index < bars.length; index++) {
+        const value = levels[levels.length - bars.length + index]
+        const bar = bars[index] as HTMLElement
+        // The square root lifts quiet speech so it is visible beside loud speech.
+        bar.style.height = `${value === undefined ? 10 : Math.max(10, Math.min(100, Math.sqrt(value / .2) * 100))}%`
+        bar.classList.toggle('is-heard', value !== undefined && value >= silenceLevel)
+      }
       if (level >= silenceLevel) {
         lastSound = now()
         if (next.state === 'paused') { next.resume(); closeGap(); setQuiet(false) }
@@ -253,12 +268,13 @@ export function SpokenExplanation({ fetcher = accountFetch }: { fetcher?: typeof
           {(notice || error || quiet) && <p className={error ? 'explain-notice is-error' : 'explain-notice'} role={error ? 'alert' : 'status'}>{error || notice || 'Silence is not being recorded.'}</p>}
           <div className="explain-buttons">
             {recording
-              ? <button type="button" className="explain-record is-recording" onClick={stop}><span className={quiet ? 'explain-dot is-quiet' : 'explain-dot'} aria-hidden="true" />Stop <span className="explain-time">{clock(elapsed)} / {clock(limitSeconds)}</span></button>
-              : <button type="button" className="explain-record" disabled={!status?.configured} onClick={() => void record()}><span className="explain-dot" aria-hidden="true" />Record</button>}
-            <button type="button" className="explain-snapshot" disabled={!recording} onClick={takeSnapshot}>
+              ? <button type="button" className="explain-record is-recording" aria-label="Stop recording" onClick={stop}><span className="explain-dot" aria-hidden="true" /><span className="explain-time">{clock(elapsed)} / {clock(limitSeconds)}</span></button>
+              : <button type="button" className="explain-record" disabled={!status?.configured} onClick={() => void record()}><span className="explain-dot" aria-hidden="true" />Start</button>}
+            {recording && <button type="button" className="explain-snapshot explain-emerge" onClick={takeSnapshot}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 8h3l1.5-2h7L17 8h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
               Snapshot{snapshots.length > 0 && <span className="explain-count" aria-label={`${snapshots.length} taken`}>{snapshots.length}</span>}
-            </button>
+            </button>}
+            {recording && <span ref={wave} className="explain-wave explain-emerge" aria-hidden="true">{Array.from({ length: waveBars }, (_, index) => <i key={index} />)}</span>}
           </div>
         </div>}
       </div>
