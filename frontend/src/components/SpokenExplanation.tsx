@@ -1,0 +1,194 @@
+import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { accountFetch } from '../accounts'
+import { aiHeaders } from '../aiPreferences'
+import { LoadingAnimation } from './AccountLoading'
+import { Whiteboard, type WhiteboardHandle } from './Whiteboard'
+import './SpokenExplanation.css'
+
+// Draft developer tool: explain a topic aloud on a full-screen board, take
+// timestamped board snapshots, and get the holes named before submitting.
+type Snapshot = { seconds: number; image: string }
+type Segment = { start: number; end: number; text: string }
+type Hole = { seconds: number; claim: string; problem: string; question: string }
+type Result = { duration: number; segments: Segment[]; review: { verdict: string; ready: boolean; holes: Hole[] } }
+type Phase = 'idle' | 'recording' | 'reviewing' | 'reviewed' | 'submitted'
+const limitSeconds = 180
+// One is kept back for the board as it stands when the recording stops.
+const maxSnapshots = 8
+const now = () => performance.now()
+const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
+const errorText = (error: unknown) => error instanceof Error ? error.name === 'TimeoutError' ? 'The review took too long. Please retry.' : error.message : 'The request failed. Please retry.'
+function base64(blob: Blob) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result).split(',')[1] || '')
+    reader.onerror = () => reject(new Error('The recording could not be read. Record again.'))
+    reader.readAsDataURL(blob)
+  })
+}
+
+// The fetcher is replaceable so the tool can be previewed without an account.
+export function SpokenExplanation({ fetcher = accountFetch }: { fetcher?: typeof accountFetch }) {
+  const [topic, setTopic] = useState('')
+  const [status, setStatus] = useState<{ configured: boolean } | null>(null)
+  const [mounted, setMounted] = useState(false)
+  const [open, setOpen] = useState(false)
+  const [phase, setPhase] = useState<Phase>('idle')
+  const [elapsed, setElapsed] = useState(0)
+  const [snapshots, setSnapshots] = useState<Snapshot[]>([])
+  const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
+  const [result, setResult] = useState<Result | null>(null)
+  const board = useRef<WhiteboardHandle>(null)
+  const recorder = useRef<MediaRecorder | null>(null)
+  const startedAt = useRef(0)
+  const shots = useRef<Snapshot[]>([])
+  const discard = useRef(false)
+  const request = useRef<AbortController | null>(null)
+  const stopRef = useRef(() => {})
+
+  useEffect(() => {
+    const controller = new AbortController()
+    fetcher('/api/developer/explanation', { signal: controller.signal }).then(response => response.json()).then(setStatus).catch(() => {})
+    return () => { controller.abort(); request.current?.abort(); discard.current = true; if (recorder.current?.state === 'recording') recorder.current.stop() }
+  }, [fetcher])
+
+  useEffect(() => {
+    if (phase !== 'recording') return
+    const timer = setInterval(() => {
+      const seconds = (now() - startedAt.current) / 1000
+      setElapsed(seconds)
+      if (seconds >= limitSeconds) stopRef.current()
+    }, 250)
+    return () => clearInterval(timer)
+  }, [phase])
+
+  // The board reports nothing when it is empty; an unchanged board is skipped here.
+  function capture(seconds: number) {
+    const image = board.current?.snapshot()?.image
+    if (!image) return 'empty'
+    if (shots.current.at(-1)?.image === image) return 'unchanged'
+    shots.current = [...shots.current, { seconds, image }]
+    setSnapshots(shots.current)
+    return 'taken'
+  }
+  function takeSnapshot() {
+    if (phase !== 'recording') return
+    if (shots.current.length >= maxSnapshots - 1) { setNotice(`${maxSnapshots - 1} snapshots is the limit. The final board is added when you stop.`); return }
+    const seconds = (now() - startedAt.current) / 1000
+    const outcome = capture(seconds)
+    setNotice(outcome === 'taken' ? `Snapshot ${shots.current.length} at ${clock(seconds)}` : outcome === 'empty' ? 'The board is empty.' : 'The board has not changed since the last snapshot.')
+  }
+  async function record() {
+    if (phase !== 'idle' || !status?.configured) return
+    setError(''); setNotice('')
+    let stream: MediaStream
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }) }
+    catch (reason) { setError(reason instanceof DOMException && reason.name === 'NotAllowedError' ? 'Microphone access is blocked. Allow it in your browser settings to record.' : 'No microphone is available.'); return }
+    const mimeType = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find(type => MediaRecorder.isTypeSupported(type))
+    // Speech stays clear at this rate, and three minutes stays well under the upload limit.
+    const next = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: 32_000 })
+    const chunks: Blob[] = []
+    next.ondataavailable = event => { if (event.data.size) chunks.push(event.data) }
+    next.onstop = () => {
+      stream.getTracks().forEach(track => track.stop())
+      if (discard.current) return
+      void review(new Blob(chunks, { type: next.mimeType }), shots.current)
+    }
+    shots.current = []; setSnapshots([]); setElapsed(0); discard.current = false
+    recorder.current = next; startedAt.current = now()
+    next.start(); setPhase('recording')
+  }
+  function stop() {
+    if (recorder.current?.state !== 'recording') return
+    capture((now() - startedAt.current) / 1000)
+    setNotice(''); setPhase('reviewing'); recorder.current.stop()
+  }
+  useEffect(() => { stopRef.current = stop })
+  async function review(audio: Blob, taken: Snapshot[]) {
+    request.current = new AbortController()
+    try {
+      const response = await fetcher('/api/developer/explanation', {
+        method: 'POST', headers: { ...aiHeaders(), 'Content-Type': 'application/json' },
+        signal: AbortSignal.any([request.current.signal, AbortSignal.timeout(150_000)]),
+        body: JSON.stringify({ topic: topic.trim(), mimeType: audio.type.split(';')[0], audio: await base64(audio), snapshots: taken }),
+      })
+      let data
+      try { data = await response.json() } catch { throw new Error('Could not reach the API. Start the app with npm run dev.') }
+      if (!response.ok) throw new Error(data.error || 'The request failed. Please retry.')
+      setResult(data as Result); setPhase('reviewed')
+    } catch (reason) {
+      if (request.current?.signal.aborted) return
+      setError(errorText(reason)); setPhase('idle')
+    }
+  }
+  function reset() {
+    request.current?.abort()
+    shots.current = []; setSnapshots([]); setResult(null); setElapsed(0); setError(''); setNotice(''); setPhase('idle')
+  }
+  function close() {
+    if (recorder.current?.state === 'recording') { discard.current = true; recorder.current.stop() }
+    if (phase === 'recording' || phase === 'reviewing') reset()
+    setOpen(false)
+  }
+
+  const timeline = result ? [
+    ...result.segments.map(item => ({ seconds: item.start, text: item.text, image: '' })),
+    ...snapshots.map(item => ({ seconds: item.seconds, text: '', image: item.image })),
+  ].sort((a, b) => a.seconds - b.seconds) : []
+  const recording = phase === 'recording'
+
+  return <div className="explain-setup">
+    <label htmlFor="explain-topic">Topic</label>
+    <input id="explain-topic" value={topic} maxLength={300} placeholder="e.g. Ohm’s law" onChange={event => setTopic(event.target.value)} />
+    <button type="button" className="send-button" disabled={!topic.trim()} onClick={() => { setMounted(true); setOpen(true) }}>Open whiteboard</button>
+    <p className="developer-config-note">Recordings stop at 3 minutes. The audio goes to Deepgram for transcription and is not saved.</p>
+    {status?.configured === false && <p className="developer-warning">Set DEEPGRAM_API_KEY in backend/.env, then restart the app.</p>}
+    {mounted && createPortal(<div className="explain-board board-fullscreen" hidden={!open} role="dialog" aria-modal="true" aria-label={`Spoken explanation: ${topic.trim()}`}>
+      <div className="explain-board-area">
+        <Whiteboard ref={board} open={open} />
+        <button type="button" className="explain-close" onClick={close}>Close</button>
+        {(phase === 'idle' || recording) && <div className="explain-controls">
+          {(notice || error) && <p className={error ? 'explain-notice is-error' : 'explain-notice'} role={error ? 'alert' : 'status'}>{error || notice}</p>}
+          <div className="explain-buttons">
+            {recording
+              ? <button type="button" className="explain-record is-recording" onClick={stop}><span className="explain-dot" aria-hidden="true" />Stop <span className="explain-time">{clock(elapsed)} / {clock(limitSeconds)}</span></button>
+              : <button type="button" className="explain-record" disabled={!status?.configured} onClick={() => void record()}><span className="explain-dot" aria-hidden="true" />Record</button>}
+            <button type="button" className="explain-snapshot" disabled={!recording} onClick={takeSnapshot}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 8h3l1.5-2h7L17 8h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
+              Snapshot{snapshots.length > 0 && <span className="explain-count" aria-label={`${snapshots.length} taken`}>{snapshots.length}</span>}
+            </button>
+          </div>
+        </div>}
+      </div>
+      {phase !== 'idle' && !recording && <aside className="explain-review" aria-label="Review">
+        {phase === 'reviewing' && <LoadingAnimation label="Transcribing and reviewing" delayMs={0} />}
+        {result && <>
+          <div className="explain-review-scroll">
+            <h2>{topic.trim()}</h2>
+            <p className="explain-verdict">{result.review.verdict}</p>
+            <h3>Holes <span>{result.review.holes.length}</span></h3>
+            {!result.review.holes.length && <p className="explain-muted">None found.</p>}
+            <ol className="explain-holes">{result.review.holes.map((hole, index) => <li key={index}>
+              <span className="explain-stamp">{clock(hole.seconds)}</span>
+              <blockquote>{hole.claim}</blockquote>
+              <p>{hole.problem}</p>
+              <p className="explain-question">{hole.question}</p>
+            </li>)}</ol>
+            <h3>Recording <span>{clock(result.duration)}</span></h3>
+            <ol className="explain-timeline">{timeline.map((item, index) => <li key={index}>
+              <span className="explain-stamp">{clock(item.seconds)}</span>
+              {item.image ? <img src={item.image} alt={`Whiteboard at ${clock(item.seconds)}`} /> : <p>{item.text}</p>}
+            </li>)}</ol>
+          </div>
+          <footer>
+            {phase === 'submitted'
+              ? <><p className="explain-muted" role="status">Submitted. This draft does not save or grade it.</p><button type="button" className="explain-secondary" onClick={reset}>Start over</button></>
+              : <><button type="button" className="explain-secondary" onClick={reset}>Record again</button><button type="button" className="send-button" onClick={() => setPhase('submitted')}>Submit</button></>}
+          </footer>
+        </>}
+      </aside>}
+    </div>, document.body)}
+  </div>
+}

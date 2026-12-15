@@ -1,0 +1,75 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Readable } from 'node:stream';
+import { createApiServer } from './server.js';
+import { testAuthorization, testAccountService } from './accessTestHelper.js';
+import { transcribe } from './transcription.js';
+import { explanationMessages, validateExplanation, validateReview } from './spokenExplanation.js';
+
+const png = `data:image/png;base64,${Buffer.from('board').toString('base64')}`;
+const recording = { topic: 'Ohm\'s law', mimeType: 'audio/webm', audio: Buffer.from('sound').toString('base64'), snapshots: [{ seconds: 40, image: png }, { seconds: 5, image: png }] };
+const deepgram = { metadata: { duration: 62.4 }, results: { utterances: [{ start: 1.2, end: 9, transcript: ' Voltage is current times resistance. ' }, { start: 30, end: 41, transcript: 'So doubling the resistance doubles the current.' }] } };
+
+async function invoke(server, { body, method = body === undefined ? 'GET' : 'POST' } = {}) {
+  const req = Readable.from(body === undefined ? [] : [JSON.stringify(body)]);
+  Object.assign(req, { method, url: '/api/developer/explanation', headers: { authorization: testAuthorization, host: 'localhost:3001', origin: 'http://localhost:5173', 'content-type': 'application/json' } });
+  return new Promise(resolve => server.emit('request', req, { setHeader() {}, writeHead(status) { this.status = status; }, end(body) { resolve({ status: this.status, data: JSON.parse(body) }); } }));
+}
+
+test('transcribe sends the audio to Deepgram and returns timed segments', async () => {
+  let call;
+  const result = await transcribe({ audio: Buffer.from('sound'), mimeType: 'audio/webm', keyterms: ['Ohm\'s law'] }, { env: { DEEPGRAM_API_KEY: 'test-only' }, fetcher: async (url, init) => { call = { url, init }; return Response.json(deepgram); } });
+  assert.equal(call.url.origin + call.url.pathname, 'https://api.deepgram.com/v1/listen');
+  assert.equal(call.url.searchParams.get('model'), 'nova-3');
+  assert.equal(call.url.searchParams.get('utterances'), 'true');
+  assert.deepEqual(call.url.searchParams.getAll('keyterm'), ['Ohm\'s law']);
+  assert.equal(call.init.headers.Authorization, 'Token test-only');
+  assert.equal(call.init.headers['Content-Type'], 'audio/webm');
+  assert.deepEqual(result, { duration: 62.4, segments: [{ start: 1.2, end: 9, text: 'Voltage is current times resistance.' }, { start: 30, end: 41, text: 'So doubling the resistance doubles the current.' }] });
+});
+
+test('transcribe reports a missing key, a rejected key and silence without leaking upstream text', async () => {
+  const run = (env, response) => transcribe({ audio: Buffer.from('x'), mimeType: 'audio/webm' }, { env, fetcher: async () => response });
+  await assert.rejects(run({}, null), { status: 503, message: /DEEPGRAM_API_KEY/ });
+  await assert.rejects(run({ DEEPGRAM_API_KEY: 'k' }, new Response('{"err_msg":"secret detail"}', { status: 401 })), error => error.status === 502 && !error.message.includes('secret'));
+  await assert.rejects(run({ DEEPGRAM_API_KEY: 'k' }, Response.json({ results: { utterances: [], channels: [{ alternatives: [{ transcript: '' }] }] } })), { status: 422 });
+});
+
+test('explanation input is validated and ordered in time with its snapshots', () => {
+  const input = validateExplanation(recording);
+  assert.deepEqual(input.snapshots.map(item => item.seconds), [5, 40]);
+  assert.throws(() => validateExplanation({ ...recording, topic: ' ' }), /topic/);
+  assert.throws(() => validateExplanation({ ...recording, mimeType: 'video/mp4' }), /audio/);
+  assert.throws(() => validateExplanation({ ...recording, snapshots: [{ seconds: 1, image: 'data:image/svg+xml;base64,AAAA' }] }), /snapshot/);
+  assert.throws(() => validateExplanation({ ...recording, snapshots: Array(9).fill({ seconds: 1, image: png }) }), /up to 8/);
+  const [message] = explanationMessages(input, { duration: 62.4, segments: [{ start: 1.2, end: 9, text: 'First.' }, { start: 30, end: 41, text: 'Second.' }] });
+  assert.deepEqual(message.content.map(block => block.type === 'image' ? 'image' : block.text.split('\n')[0]), ['Topic: Ohm\'s law', '[0:01] First.', '[0:05] Whiteboard at this moment:', 'image', '[0:30] Second.', '[0:40] Whiteboard at this moment:', 'image']);
+});
+
+test('review output is bounded to the recording and is never ready while holes remain', () => {
+  const review = validateReview({ verdict: ' Weak. ', ready: true, holes: [{ seconds: 500, claim: 'c', problem: 'p', question: 'q' }] }, 62.4);
+  assert.deepEqual(review, { verdict: 'Weak.', ready: false, holes: [{ seconds: 62.4, claim: 'c', problem: 'p', question: 'q' }] });
+  assert.throws(() => validateReview({ verdict: '', ready: true, holes: [] }, 10), /unreadable/);
+});
+
+test('explanation endpoint reports setup, then returns the transcript and review', async t => {
+  const unconfigured = createApiServer({ accountService: testAccountService(), chatgpt: null, env: { ANTHROPIC_API_KEY: 'test-only' }, query: () => ({}) });
+  t.after(() => unconfigured.close());
+  assert.deepEqual((await invoke(unconfigured)).data, { configured: false, model: 'nova-3' });
+  assert.equal((await invoke(unconfigured, { body: recording })).status, 503);
+  let asked;
+  const server = createApiServer({
+    accountService: testAccountService(), chatgpt: null, env: { ANTHROPIC_API_KEY: 'test-only', DEEPGRAM_API_KEY: 'test-only' },
+    transcriber: async input => { assert.equal(input.audio.toString(), 'sound'); return { duration: 62.4, segments: [{ start: 30, end: 41, text: 'So doubling the resistance doubles the current.' }] }; },
+    query: (instructions, messages, response) => { asked = { instructions, messages, response }; return { verdict: 'The relationship is stated backwards.', ready: false, holes: [{ seconds: 30, claim: 'doubling the resistance doubles the current', problem: 'The direction of the dependence is wrong.', question: 'At fixed voltage, what happens to the current when resistance rises?' }] }; },
+  });
+  t.after(() => server.close());
+  assert.equal((await invoke(server, { body: { ...recording, audio: 'not base64!' } })).status, 400);
+  const result = await invoke(server, { body: recording });
+  assert.equal(result.status, 200);
+  assert.equal(asked.response.name, 'review_spoken_explanation');
+  assert.equal(asked.messages[0].content.filter(block => block.type === 'image').length, 2);
+  assert.equal(result.data.segments.length, 1);
+  assert.equal(result.data.review.holes[0].seconds, 30);
+  assert.equal(result.data.review.ready, false);
+});

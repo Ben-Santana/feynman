@@ -39,5 +39,5 @@ export const usageFeatures = {
   '/api/concept-suggestions': 'Concept suggestions', '/api/rubric': 'Rubric generation', '/api/teaching-guide': 'Teaching checklists',
   '/api/developer/rubric': 'Rubric testing', '/api/developer/puzzles': 'Puzzle generation',
   '/api/developer/question-comparison': 'Question comparisons', '/api/developer/question-review': 'Question reviews',
-  '/api/developer/evaluator-comparison': 'Evaluator comparisons',
+  '/api/developer/evaluator-comparison': 'Evaluator comparisons', '/api/developer/explanation': 'Spoken explanations',
 };

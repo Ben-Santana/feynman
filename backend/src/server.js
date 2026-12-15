@@ -25,10 +25,12 @@ import { EvaluationCache } from './turnCache.js';
 import { learnerFixes, readFixes } from './loopFixes.js';
 import { checklistItems } from '../../frontend/src/rubricChecklist.js';
 import { generatePuzzle, puzzlePrompt, validatePuzzleDescription } from './puzzleGeneration.js';
+import { transcribe, transcriptionHelp, transcriptionStatus } from './transcription.js';
+import { reviewExplanation, validateExplanation } from './spokenExplanation.js';
 
 const evaluatorCases = evaluatorComparisonCases;
 
-export function createApiServer({ query, hosted = false, env = process.env, promptsPath = promptFile, chatgpt = hosted ? null : createChatGPT(), providers = createProviderRegistry({ chatgpt, env }), accountService = createAccountService(env) } = {}) {
+export function createApiServer({ query, hosted = false, env = process.env, promptsPath = promptFile, chatgpt = hosted ? null : createChatGPT(), providers = createProviderRegistry({ chatgpt, env }), accountService = createAccountService(env), transcriber = input => transcribe(input, { env }) } = {}) {
   const generateStudyGuidance = createStudyGuidanceGenerator();
   const claudeSelection = async () => ({ model: hosted ? await accountService.getClaudeModel() : '' });
   const allowedOrigins = hosted
@@ -43,6 +45,7 @@ export function createApiServer({ query, hosted = false, env = process.env, prom
     const calls = req.url === '/api/chat' && req.headers['x-feynman-trace'] === '1' ? [] : null;
     const developer = req.url === '/api/developer/prompts';
     const puzzleGeneration = req.url === '/api/developer/puzzles';
+    const explanation = req.url === '/api/developer/explanation';
     const comparison = req.url === '/api/developer/question-comparison';
     const questionReview = req.url === '/api/developer/question-review';
     const evaluatorComparison = req.url === '/api/developer/evaluator-comparison';
@@ -204,6 +207,7 @@ export function createApiServer({ query, hosted = false, env = process.env, prom
       const privileged = req.url.startsWith('/api/developer/') || calls;
       if (privileged && account.role !== 'admin') throw new AccountError('Admin access required.', 403);
       if (puzzleGeneration && req.method === 'GET') return send(200, puzzlePrompt());
+      if (explanation && req.method === 'GET') return send(200, transcriptionStatus(env));
       if (developer && req.method === 'GET') return send(200, { ...listPrompts(promptsPath), editable: !hosted });
       if (comparison && req.method === 'GET') return send(200, { cases: comparisonCases, corpusVersion, savedEvaluation: readSavedQuestionEvaluation() });
       if (evaluatorComparison && req.method === 'GET') return send(200, { cases: evaluatorCases, evaluatorVersion, deferred: deferredEvaluatorWork });
@@ -221,9 +225,9 @@ export function createApiServer({ query, hosted = false, env = process.env, prom
       if (req.method === 'GET' && req.url === '/api/health') return send(200, { configured, provider, model, accounts, pendingRegistration: !hosted && (chatgpt?.hasPendingRegistration?.() || false), anthropicConfigured: providers.resolve('anthropic').getStatus().configured });
       if (req.method === 'GET' && req.url === '/api/ai/models') return send(200, { models: await adapter.listModels() });
       if (aiControl && (!req.headers.origin || !/^application\/json(?:;|$)/i.test(req.headers['content-type'] || ''))) return send(403, { error: 'Open AI settings in the local Feynman app to manage accounts.' });
-      if (req.method !== 'POST' || !['/api/chat', '/api/concepts', '/api/concept-suggestions', '/api/rubric', '/api/teaching-guide', '/api/developer/rubric', '/api/developer/prompts', '/api/developer/question-comparison', '/api/developer/question-review', '/api/developer/evaluator-comparison', '/api/developer/puzzles', '/api/ai/sign-in', '/api/ai/sign-out', '/api/ai/remove-account'].includes(req.url)) return send(404, { error: 'Not found' });
+      if (req.method !== 'POST' || !['/api/chat', '/api/concepts', '/api/concept-suggestions', '/api/rubric', '/api/teaching-guide', '/api/developer/rubric', '/api/developer/prompts', '/api/developer/question-comparison', '/api/developer/question-review', '/api/developer/evaluator-comparison', '/api/developer/puzzles', '/api/developer/explanation', '/api/ai/sign-in', '/api/ai/sign-out', '/api/ai/remove-account'].includes(req.url)) return send(404, { error: 'Not found' });
       let body;
-      const limit = puzzleGeneration ? 40_000 : aiControl ? 10_000 : developer ? 200_000 : req.url === '/api/chat' || evaluatorComparison ? 12_000_000 : 7_000_000;
+      const limit = puzzleGeneration ? 40_000 : aiControl ? 10_000 : developer ? 200_000 : req.url === '/api/chat' || evaluatorComparison || explanation ? 12_000_000 : 7_000_000;
       try { body = await readRequestBody(req, limit); }
       catch (error) { return send(error.status || 400, { error: error.message }); }
       let input;
@@ -253,6 +257,13 @@ export function createApiServer({ query, hosted = false, env = process.env, prom
         try { validatePuzzleDescription(input); } catch (error) { return send(400, { error: error.message }); }
         if (!configured) return send(503, { error: configurationError });
         return send(200, await generatePuzzle(input, selectedQuery, { provider, model }));
+      }
+      if (explanation) {
+        let recording;
+        try { recording = validateExplanation(input); } catch (error) { return send(400, { error: error.message }); }
+        if (!transcriptionStatus(env).configured) return send(503, { error: transcriptionHelp });
+        if (!configured) return send(503, { error: configurationError });
+        return send(200, await reviewExplanation(recording, selectedQuery, transcriber, { signal: disconnected.signal }));
       }
       if (evaluatorComparison) {
         let evaluationOptions;
