@@ -12,9 +12,14 @@ type Snapshot = { seconds: number; image: string }
 // A silence left out of the audio: where it falls in the trimmed audio, and its length.
 type Gap = { at: number; seconds: number }
 type Segment = { start: number; end: number; text: string }
-type Hole = { seconds: number; claim: string; problem: string; question: string }
+// Wrong: something the student said or drew. Missed: something they never covered.
+type Kind = 'wrong' | 'missed'
+const kindLabels: Record<Kind, string> = { wrong: 'Wrong', missed: 'Missed' }
+type Hole = { kind: Kind; seconds: number; claim: string; problem: string; question: string }
 type Review = { verdict: string; suggestions: string; ready: boolean; holes: Hole[] }
-type Result = { duration: number; segments: Segment[]; review: Review }
+type Result = { duration: number; segments: Segment[]; breaks: number[]; review: Review }
+// What was already recorded when the student chose to continue instead of starting again.
+type Prior = { duration: number; segments: Segment[]; breaks: number[]; snapshots: Snapshot[] }
 // Draw on the built-in board, or point a webcam at a real one.
 type Mode = 'board' | 'camera'
 type Phase = 'idle' | 'recording' | 'reviewing' | 'reviewed' | 'submitted'
@@ -63,7 +68,8 @@ export function SpokenExplanation({ fetcher = accountFetch }: { fetcher?: typeof
   const [feedback, setFeedback] = useState<Review | null>(null)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
   // Questions still to cover; the student removes each one once it is explained.
-  const [questions, setQuestions] = useState<string[]>([])
+  const [questions, setQuestions] = useState<{ kind: Kind; question: string }[]>([])
+  const [prior, setPrior] = useState<Prior | null>(null)
   const [preview, setPreview] = useState('')
   const board = useRef<WhiteboardHandle>(null)
   const recorder = useRef<MediaRecorder | null>(null)
@@ -129,6 +135,7 @@ export function SpokenExplanation({ fetcher = accountFetch }: { fetcher?: typeof
     const image = mode === 'camera' ? frame() : board.current?.snapshot()?.image
     if (!image) return 'empty'
     if (shots.current.at(-1)?.image === image) return 'unchanged'
+    if (shots.current.length >= maxSnapshots) return 'full'
     shots.current = [...shots.current, { seconds, image }]
     setSnapshots(shots.current)
     return 'taken'
@@ -136,7 +143,7 @@ export function SpokenExplanation({ fetcher = accountFetch }: { fetcher?: typeof
   function takeSnapshot() {
     if (phase !== 'recording') return
     if (shots.current.length >= maxSnapshots - 1) { setNotice(`${maxSnapshots - 1} snapshots is the limit. The final board is added when you stop.`); return }
-    const seconds = (now() - startedAt.current) / 1000
+    const seconds = (prior?.duration ?? 0) + (now() - startedAt.current) / 1000
     const outcome = capture(seconds)
     setNotice(outcome === 'taken' ? `Snapshot ${shots.current.length} at ${clock(seconds)}` : outcome === 'empty' ? mode === 'camera' ? 'The camera is not ready.' : 'The board is empty.' : 'The board has not changed since the last snapshot.')
   }
@@ -193,13 +200,13 @@ export function SpokenExplanation({ fetcher = accountFetch }: { fetcher?: typeof
       if (discard.current) return
       void review(new Blob(chunks, { type: next.mimeType }), shots.current, gaps.current)
     }
-    shots.current = []; gaps.current = []; setSnapshots([]); setElapsed(0); setQuiet(false); discard.current = false
+    shots.current = prior?.snapshots ?? []; gaps.current = []; setSnapshots(shots.current); setElapsed(0); setQuiet(false); discard.current = false
     recorder.current = next; startedAt.current = now()
     next.start(); setPhase('recording')
   }
   function stop() {
     if (!recorder.current || recorder.current.state === 'inactive') return
-    capture((now() - startedAt.current) / 1000)
+    capture((prior?.duration ?? 0) + (now() - startedAt.current) / 1000)
     listening.current()
     setNotice(''); setQuiet(false); setPhase('reviewing'); recorder.current.stop()
   }
@@ -210,7 +217,7 @@ export function SpokenExplanation({ fetcher = accountFetch }: { fetcher?: typeof
       const response = await fetcher('/api/developer/explanation', {
         method: 'POST', headers: { ...aiHeaders(), 'Content-Type': 'application/json' },
         signal: AbortSignal.any([request.current.signal, AbortSignal.timeout(150_000)]),
-        body: JSON.stringify({ topic: topic.trim(), mimeType: audio.type.split(';')[0], audio: await base64(audio), snapshots: taken, gaps: skipped }),
+        body: JSON.stringify({ topic: topic.trim(), mimeType: audio.type.split(';')[0], audio: await base64(audio), snapshots: taken, gaps: skipped, ...(prior ? { prior: { duration: prior.duration, segments: prior.segments, breaks: prior.breaks } } : {}) }),
       })
       let data
       try { data = await response.json() } catch { throw new Error('Could not reach the API. Start the app with npm run dev.') }
@@ -221,22 +228,25 @@ export function SpokenExplanation({ fetcher = accountFetch }: { fetcher?: typeof
       setError(errorText(reason)); setPhase('idle')
     }
   }
-  function reset(keep: Review | null = null) {
+  // With `continued`, the next recording is added to what was already said.
+  function reset(keep: Review | null = null, continued: Prior | null = null) {
     request.current?.abort()
-    if (keep !== feedback) setQuestions(keep?.holes.map(hole => hole.question) ?? [])
-    setFeedback(keep); setFeedbackOpen(false); setPreview('')
-    shots.current = []; setSnapshots([]); setResult(null); setElapsed(0); setError(''); setNotice(''); setQuiet(false); setPhase('idle')
+    if (keep !== feedback) setQuestions(keep?.holes.map(hole => ({ kind: hole.kind, question: hole.question })) ?? [])
+    setFeedback(keep); setFeedbackOpen(false); setPreview(''); setPrior(continued)
+    shots.current = continued?.snapshots ?? []; setSnapshots(shots.current); setResult(null); setElapsed(0); setError(''); setNotice(''); setQuiet(false); setPhase('idle')
   }
   function close() {
     if (recorder.current && recorder.current.state !== 'inactive') { discard.current = true; listening.current(); recorder.current.stop() }
-    if (phase === 'recording' || phase === 'reviewing') reset(feedback)
+    if (phase === 'recording' || phase === 'reviewing') reset(feedback, prior)
     stopCamera(); setMode('board'); setOpen(false)
   }
 
   const timeline = result ? [
-    ...result.segments.map(item => ({ seconds: item.start, text: item.text, image: '' })),
-    ...snapshots.map(item => ({ seconds: item.seconds, text: '', image: item.image })),
+    ...result.breaks.map(seconds => ({ seconds, text: '', image: '', resumed: true })),
+    ...result.segments.map(item => ({ seconds: item.start, text: item.text, image: '', resumed: false })),
+    ...snapshots.map(item => ({ seconds: item.seconds, text: '', image: item.image, resumed: false })),
   ].sort((a, b) => a.seconds - b.seconds) : []
+  const holes = (kind: Kind) => result?.review.holes.filter(hole => hole.kind === kind) ?? []
   const recording = phase === 'recording'
 
   return <div className="explain-setup">
@@ -255,13 +265,13 @@ export function SpokenExplanation({ fetcher = accountFetch }: { fetcher?: typeof
         </div>
         {feedback && (phase === 'idle' || recording) && <div className={mode === 'camera' ? 'explain-feedback is-camera' : 'explain-feedback'}>
           <button type="button" className="explain-feedback-toggle" aria-expanded={feedbackOpen} aria-controls="explain-feedback" onClick={() => setFeedbackOpen(value => !value)}>{feedbackOpen ? 'Hide feedback' : 'Feedback'}</button>
-          {feedbackOpen && <ul id="explain-feedback">
+          <ul id="explain-feedback" className={feedbackOpen ? 'is-open' : undefined} inert={!feedbackOpen}>
             <li><h3>Suggestions</h3><p>{feedback.suggestions}</p></li>
-            {questions.map(question => <li key={question} className="explain-feedback-question">
-              <p>{question}</p>
-              <button type="button" aria-label={`Remove question: ${question}`} onClick={() => setQuestions(current => current.filter(item => item !== question))}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+            {(['wrong', 'missed'] as const).flatMap(kind => questions.filter(item => item.kind === kind)).map(item => <li key={item.question} className={`explain-feedback-question is-${item.kind}`}>
+              <div><span className="explain-kind">{kindLabels[item.kind]}</span><p>{item.question}</p></div>
+              <button type="button" aria-label={`Remove question: ${item.question}`} onClick={() => setQuestions(current => current.filter(other => other !== item))}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
             </li>)}
-          </ul>}
+          </ul>
         </div>}
         <button type="button" className="explain-close" onClick={close}>Close</button>
         {(phase === 'idle' || recording) && <div className={mode === 'camera' ? 'explain-controls is-camera' : 'explain-controls'}>
@@ -269,7 +279,7 @@ export function SpokenExplanation({ fetcher = accountFetch }: { fetcher?: typeof
           <div className="explain-buttons">
             {recording
               ? <button type="button" className="explain-record is-recording" aria-label="Stop recording" onClick={stop}><span className="explain-dot" aria-hidden="true" /><span className="explain-time">{clock(elapsed)} / {clock(limitSeconds)}</span></button>
-              : <button type="button" className="explain-record" disabled={!status?.configured} onClick={() => void record()}><span className="explain-dot" aria-hidden="true" />Start</button>}
+              : <button type="button" className="explain-record" disabled={!status?.configured} onClick={() => void record()}><span className="explain-dot" aria-hidden="true" />{prior ? `Continue from ${clock(prior.duration)}` : 'Start'}</button>}
             {recording && <button type="button" className="explain-snapshot explain-emerge" onClick={takeSnapshot}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 8h3l1.5-2h7L17 8h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
               Snapshot{snapshots.length > 0 && <span className="explain-count" aria-label={`${snapshots.length} taken`}>{snapshots.length}</span>}
@@ -286,18 +296,19 @@ export function SpokenExplanation({ fetcher = accountFetch }: { fetcher?: typeof
             <p className="explain-verdict">{result.review.verdict}</p>
             <h3>Suggestions</h3>
             <p>{result.review.suggestions}</p>
-            <h3>Holes <span>{result.review.holes.length}</span></h3>
-            {!result.review.holes.length && <p className="explain-muted">None found.</p>}
-            <ol className="explain-holes">{result.review.holes.map((hole, index) => <li key={index}>
-              <span className="explain-stamp">{clock(hole.seconds)}</span>
-              <blockquote>{hole.claim}</blockquote>
-              <p>{hole.problem}</p>
-              <p className="explain-question">{hole.question}</p>
-            </li>)}</ol>
+            {!result.review.holes.length && <><h3>Holes</h3><p className="explain-muted">None found.</p></>}
+            {(['wrong', 'missed'] as const).map(kind => holes(kind).length > 0 && <section key={kind} className={`explain-kind-section is-${kind}`}>
+              <h3><span className="explain-kind">{kindLabels[kind]}</span><span>{holes(kind).length}</span></h3>
+              <ol className="explain-holes">{holes(kind).map((hole, index) => <li key={index}>
+                {kind === 'wrong' ? <><span className="explain-stamp">{clock(hole.seconds)}</span><blockquote>{hole.claim}</blockquote></> : <p className="explain-missing">{hole.claim}</p>}
+                <p>{hole.problem}</p>
+                <p className="explain-question">{hole.question}</p>
+              </li>)}</ol>
+            </section>)}
             <h3>Recording <span>{clock(result.duration)}</span></h3>
-            <ol className="explain-timeline">{timeline.map((item, index) => <li key={index}>
+            <ol className="explain-timeline">{timeline.map((item, index) => <li key={index} className={item.resumed ? 'explain-break' : undefined}>
               <span className="explain-stamp">{clock(item.seconds)}</span>
-              {item.image
+              {item.resumed ? <p>Continued after feedback</p> : item.image
                 ? <button type="button" className="explain-thumb" aria-label={`Enlarge snapshot at ${clock(item.seconds)}`} onMouseEnter={() => setPreview(item.image)} onMouseLeave={() => setPreview('')} onFocus={() => setPreview(item.image)} onBlur={() => setPreview('')}><img src={item.image} alt="" /></button>
                 : <p>{item.text}</p>}
             </li>)}</ol>
@@ -305,7 +316,7 @@ export function SpokenExplanation({ fetcher = accountFetch }: { fetcher?: typeof
           <footer>
             {phase === 'submitted'
               ? <><p className="explain-muted" role="status">Submitted. This draft does not save or grade it.</p><button type="button" className="explain-secondary" onClick={() => reset()}>Start over</button></>
-              : <><button type="button" className="explain-secondary" onClick={() => reset(result.review)}>Record again</button><button type="button" className="send-button" onClick={() => setPhase('submitted')}>Submit</button></>}
+              : <><button type="button" className="explain-secondary" onClick={() => reset(result.review)}>Record again</button><button type="button" className="explain-secondary" onClick={() => reset(result.review, { duration: result.duration, segments: result.segments, breaks: result.breaks, snapshots })}>Continue recording</button><button type="button" className="send-button" onClick={() => setPhase('submitted')}>Submit</button></>}
           </footer>
         </>}
       </aside>}

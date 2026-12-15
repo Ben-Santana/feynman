@@ -58,8 +58,9 @@ test('transcript times are restored across silences left out of the audio', () =
 });
 
 test('review output is bounded to the recording and is never ready while holes remain', () => {
-  const review = validateReview({ verdict: ' Weak. ', suggestions: ' Slow down. ', ready: true, holes: [{ seconds: 500, claim: 'c', problem: 'p', question: 'q' }] }, 62.4);
-  assert.deepEqual(review, { verdict: 'Weak.', suggestions: 'Slow down.', ready: false, holes: [{ seconds: 62.4, claim: 'c', problem: 'p', question: 'q' }] });
+  const review = validateReview({ verdict: ' Weak. ', suggestions: ' Slow down. ', ready: true, holes: [{ kind: 'missed', seconds: 500, claim: 'c', problem: 'p', question: 'q' }] }, 62.4);
+  assert.deepEqual(review, { verdict: 'Weak.', suggestions: 'Slow down.', ready: false, holes: [{ kind: 'missed', seconds: 62.4, claim: 'c', problem: 'p', question: 'q' }] });
+  assert.throws(() => validateReview({ verdict: 'Weak.', suggestions: 'x', ready: false, holes: [{ kind: 'other', seconds: 1, claim: 'c', problem: 'p', question: 'q' }] }, 10), /unreadable/);
   assert.throws(() => validateReview({ verdict: '', suggestions: 'x', ready: true, holes: [] }, 10), /unreadable/);
   assert.throws(() => validateReview({ verdict: 'Fine.', ready: true, holes: [] }, 10), /unreadable/);
 });
@@ -73,7 +74,7 @@ test('explanation endpoint reports setup, then returns the transcript and review
   const server = createApiServer({
     accountService: testAccountService(), chatgpt: null, env: { ANTHROPIC_API_KEY: 'test-only', DEEPGRAM_API_KEY: 'test-only' },
     transcriber: async input => { assert.equal(input.audio.toString(), 'sound'); return { duration: 52.4, segments: [{ start: 20, end: 31, text: 'So doubling the resistance doubles the current.' }] }; },
-    query: (instructions, messages, response) => { asked = { instructions, messages, response }; return { verdict: 'The relationship is stated backwards.', suggestions: 'Say which quantity you hold fixed before each claim.', ready: false, holes: [{ seconds: 30, claim: 'doubling the resistance doubles the current', problem: 'The direction of the dependence is wrong.', question: 'At fixed voltage, what happens to the current when resistance rises?' }] }; },
+    query: (instructions, messages, response) => { asked = { instructions, messages, response }; return { verdict: 'The relationship is stated backwards.', suggestions: 'Say which quantity you hold fixed before each claim.', ready: false, holes: [{ kind: 'wrong', seconds: 30, claim: 'doubling the resistance doubles the current', problem: 'The direction of the dependence is wrong.', question: 'At fixed voltage, what happens to the current when resistance rises?' }] }; },
   });
   t.after(() => server.close());
   assert.equal((await invoke(server, { body: { ...recording, audio: 'not base64!' } })).status, 400);
@@ -87,4 +88,24 @@ test('explanation endpoint reports setup, then returns the transcript and review
   assert.equal(result.data.review.holes[0].seconds, 30);
   assert.equal(result.data.review.ready, false);
   assert.equal(result.data.review.suggestions, 'Say which quantity you hold fixed before each claim.');
+});
+
+test('a continued recording follows the earlier one and tells the examiner where it resumed', async t => {
+  let asked;
+  const server = createApiServer({
+    accountService: testAccountService(), chatgpt: null, env: { ANTHROPIC_API_KEY: 'test-only', DEEPGRAM_API_KEY: 'test-only' },
+    transcriber: async () => ({ duration: 10, segments: [{ start: 2, end: 8, text: 'At fixed voltage the current halves.' }] }),
+    query: (instructions, messages) => { asked = messages; return { verdict: 'Repaired.', suggestions: 'Keep stating what is fixed.', ready: true, holes: [] }; },
+  });
+  t.after(() => server.close());
+  const prior = { duration: 62.4, breaks: [20], segments: [{ start: 30, end: 41, text: 'So doubling the resistance doubles the current.' }] };
+  const result = await invoke(server, { body: { ...recording, prior } });
+  assert.equal(result.status, 200);
+  assert.equal(result.data.duration, 72.4);
+  assert.deepEqual(result.data.breaks, [20, 62.4]);
+  assert.deepEqual(result.data.segments.map(item => item.start), [30, 64.4]);
+  const text = asked[0].content.filter(block => block.type === 'text').map(block => block.text);
+  assert.ok(text.indexOf('[1:02] The student read your earlier review and continued the explanation from here.') < text.indexOf('[1:04] At fixed voltage the current halves.'));
+  assert.equal((await invoke(server, { body: { ...recording, prior: { duration: 5, segments: [{ start: 0, end: 1, text: '' }] } } })).status, 400);
+  assert.deepEqual((await invoke(server, { body: recording })).data.breaks, []);
 });

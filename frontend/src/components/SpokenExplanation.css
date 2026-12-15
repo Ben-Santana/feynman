@@ -5,7 +5,8 @@
 .explain-setup .developer-config-note { margin-top: 0; }
 .explain-setup .developer-warning { margin: 0; }
 
-.explain-board { position: fixed; z-index: 40; inset: 0; display: flex; background: var(--surface-raised); color: var(--foreground); font-family: "Fredoka", ui-rounded, system-ui, sans-serif; }
+/* Wrong is the app's red; missed is blue and dashed, so the two differ by more than hue. */
+.explain-board { --explain-wrong: var(--primary); --explain-missed: #2864cf; position: fixed; z-index: 40; inset: 0; display: flex; background: var(--surface-raised); color: var(--foreground); font-family: "Fredoka", ui-rounded, system-ui, sans-serif; }
 .explain-board[hidden] { display: none; }
 .explain-board-area { position: relative; flex: 1; min-width: 0; display: flex; }
 .explain-drawing { flex: 1; min-width: 0; display: flex; }
@@ -24,12 +25,22 @@
 .explain-feedback-toggle { min-height: 44px; box-shadow: 0 2px 5px #14141418, 0 8px 22px #1414141a; flex: none; padding: 0 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-raised); color: var(--foreground); font: inherit; font-size: 0.8125rem; cursor: pointer; }
 .explain-feedback-toggle:hover { background: var(--muted); }
 /* The padding holds each card's whole shadow, so the scroller's edge never cuts one off. */
-.explain-feedback ul { display: flex; flex-direction: column; gap: 8px; box-sizing: content-box; width: 100%; min-height: 0; margin: 0 -16px -8px; padding: 16px 16px 8px; overflow-y: auto; list-style: none; }
+.explain-feedback ul { display: flex; flex-direction: column; gap: 8px; box-sizing: content-box; width: 100%; min-height: 0; margin: 0 -16px -8px; padding: 16px 16px 8px; overflow-y: auto; list-style: none; opacity: 0; visibility: hidden; transform: translateY(14px) scale(.96); transform-origin: bottom right; transition: opacity .18s ease, transform .22s cubic-bezier(.2, .8, .2, 1), visibility 0s .22s; }
+.explain-feedback ul.is-open { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
 .explain-feedback li { padding: 12px 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-raised); font-size: 0.8125rem; line-height: 1.5; box-shadow: 0 1px 2px #14141414, 0 4px 10px #1414140f; }
 .explain-feedback h3 { margin: 0 0 4px; font-size: 0.75rem; font-weight: 500; color: var(--muted-foreground); }
 .explain-feedback p { margin: 0; }
 .explain-feedback-question { display: flex; align-items: flex-start; gap: 8px; }
-.explain-feedback-question p { flex: 1; font-weight: 500; }
+.explain-feedback-question > div { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.explain-feedback li.is-wrong { border-left: 3px solid var(--explain-wrong); }
+.explain-feedback li.is-missed { border: 1px dashed var(--explain-missed); }
+.explain-kind { display: inline-flex; align-items: center; gap: 5px; font-size: 0.6875rem; font-weight: 500; letter-spacing: .02em; }
+.explain-kind::before { content: ""; width: 8px; height: 8px; border-radius: 50%; }
+.is-wrong .explain-kind { color: var(--explain-wrong); }
+.is-wrong .explain-kind::before { background: var(--explain-wrong); }
+.is-missed .explain-kind { color: var(--explain-missed); }
+.is-missed .explain-kind::before { box-sizing: border-box; border: 1.5px dashed var(--explain-missed); }
+.explain-feedback-question p { font-weight: 500; }
 .explain-feedback-question button { flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin: -4px -6px -4px 0; border: 0; border-radius: 8px; background: none; color: var(--muted-foreground); cursor: pointer; }
 .explain-feedback-question button:hover { background: var(--muted); color: var(--foreground); }
 .explain-feedback-question svg { width: 14px; height: 14px; }
@@ -62,7 +73,7 @@
 .explain-notice { margin: 0; padding: 7px 11px; border-radius: 10px; background: var(--surface-raised); border: 1px solid var(--border); font-size: 0.8125rem; line-height: 1.4; }
 .explain-notice.is-error { background: var(--red-soft); border-color: transparent; color: var(--primary); }
 .explain-board :is(.explain-close, .explain-record, .explain-snapshot, .explain-secondary):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { .explain-emerge { animation: none; } .explain-wave i { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .explain-feedback ul { transition: none; } .explain-emerge { animation: none; } .explain-wave i { transition: none; } }
 
 .explain-review { display: flex; flex-direction: column; flex: none; width: min(420px, 100%); border-left: 1px solid var(--border); background: var(--surface-raised); font-size: 0.875rem; line-height: 1.55; }
 .explain-review > :first-child:not(.explain-review-scroll) { margin: auto; }
@@ -76,6 +87,12 @@
 .explain-holes li { display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; }
 .explain-holes blockquote { margin: 0; padding-left: 10px; border-left: 2px solid var(--border); color: var(--muted-foreground); }
 .explain-question { font-weight: 500; }
+.explain-review h3 .explain-kind { font-size: 0.8125rem; }
+.is-wrong .explain-holes li { border-left: 3px solid var(--explain-wrong); background: color-mix(in srgb, var(--explain-wrong) 5%, var(--surface-raised)); }
+.is-missed .explain-holes li { border: 1px dashed var(--explain-missed); background: color-mix(in srgb, var(--explain-missed) 5%, var(--surface-raised)); }
+.explain-missing { color: var(--muted-foreground); }
+.explain-break p { color: var(--muted-foreground); font-size: 0.75rem; }
+.explain-break { padding-top: 10px; border-top: 1px dashed var(--border); }
 .explain-stamp { color: var(--muted-foreground); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
 .explain-timeline li { display: grid; grid-template-columns: 36px 1fr; gap: 8px; align-items: start; }
 .explain-thumb { justify-self: start; padding: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: #fff; cursor: zoom-in; }
@@ -85,7 +102,7 @@
    image always fits whatever its shape and is never clipped by the scrolling list. */
 .explain-preview { position: absolute; z-index: 5; inset: 16px calc(min(420px, 100%) + 16px) 16px 16px; display: grid; place-items: center; pointer-events: none; }
 .explain-preview img { min-width: 0; min-height: 0; max-width: 100%; max-height: 100%; object-fit: contain; border: 1px solid var(--border); border-radius: 12px; background: #fff; box-shadow: 0 2px 5px #14141424, 0 12px 40px #14141433; }
-.explain-review footer { display: flex; align-items: center; justify-content: flex-end; gap: 16px; padding: 14px 20px; border-top: 1px solid var(--border); }
+.explain-review footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 16px; padding: 14px 20px; border-top: 1px solid var(--border); }
 .explain-review footer .send-button { cursor: pointer; font-family: inherit; }
 .explain-secondary { padding: 8px 0; border: 0; background: none; color: var(--muted-foreground); font: inherit; font-size: 0.8125rem; cursor: pointer; }
 .explain-secondary:hover { color: var(--foreground); }

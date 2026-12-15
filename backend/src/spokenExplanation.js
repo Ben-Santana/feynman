@@ -8,6 +8,7 @@ const maxAudioBytes = 4_000_000;
 const maxImageBytes = 1_500_000;
 const maxHoles = 6;
 const maxGaps = 200;
+const maxPriorSegments = 400;
 
 export const explanationInstructions = `You are Feynman, an examiner reviewing a student's spoken explanation of a topic. The student recorded themselves explaining it aloud while drawing on a whiteboard. You receive the timestamped transcript and the timestamped whiteboard snapshots in time order. A snapshot is either the drawing itself or a webcam photograph of a physical board; judge only what is legible in it.
 
@@ -25,9 +26,12 @@ Find the holes:
 
 Report only real holes, the most serious first, at most ${maxHoles}. If the explanation is sound, return an empty list.
 
+The student may have read an earlier review of yours and then continued the recording; the transcript marks where. Judge the explanation as a whole: something corrected or added after that point is no longer a hole.
+
 For each hole:
+- kind: "wrong" when the student said or drew something that is incorrect, unjustified, undefined or contradicted by the board. "missed" when an essential part of the topic was never addressed at all.
 - seconds: the time in the recording where it occurs, taken from the transcript timestamps. For something never addressed, use the end of the recording.
-- claim: a short quote or paraphrase of what the student said or drew. Use "Not addressed" for an omission.
+- claim: for a "wrong" hole, a short quote or paraphrase of what the student said or drew. For a "missed" hole, name the missing part in a few words without explaining it.
 - problem: one or two sentences naming exactly what is wrong or missing.
 - question: one pointed question the student must be able to answer to close the hole.
 
@@ -41,8 +45,8 @@ export const explanationResponse = {
   name: 'review_spoken_explanation', description: 'Return the examiner\'s judgment of a spoken explanation and the holes in it.',
   schema: { type: 'object', additionalProperties: false, required: ['verdict', 'suggestions', 'ready', 'holes'], properties: {
     verdict: { type: 'string' }, suggestions: { type: 'string' }, ready: { type: 'boolean' },
-    holes: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['seconds', 'claim', 'problem', 'question'], properties: {
-      seconds: { type: 'number' }, claim: { type: 'string' }, problem: { type: 'string' }, question: { type: 'string' },
+    holes: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['kind', 'seconds', 'claim', 'problem', 'question'], properties: {
+      kind: { type: 'string', enum: ['wrong', 'missed'] }, seconds: { type: 'number' }, claim: { type: 'string' }, problem: { type: 'string' }, question: { type: 'string' },
     } } },
   } },
 };
@@ -61,8 +65,17 @@ export function validateExplanation(input) {
   const gaps = input.gaps ?? [];
   const seconds = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 3600;
   if (!Array.isArray(gaps) || gaps.length > maxGaps || gaps.some(gap => !seconds(gap?.at) || !seconds(gap?.seconds))) throw new Error('The recording could not be read. Record again.');
+  // What the student had already said when they chose to continue a recording.
+  let prior = null;
+  if (input.prior !== undefined) {
+    const { duration, segments, breaks = [] } = input.prior ?? {};
+    const valid = seconds(duration) && Array.isArray(segments) && segments.length <= maxPriorSegments && Array.isArray(breaks) && breaks.length <= 20 && breaks.every(seconds)
+      && segments.every(item => seconds(item?.start) && seconds(item?.end) && typeof item.text === 'string' && item.text.trim() && item.text.length <= 4000);
+    if (!valid) throw new Error('The earlier recording could not be read. Record again.');
+    prior = { duration, breaks: [...breaks], segments: segments.map(item => ({ start: item.start, end: item.end, text: item.text.trim() })) };
+  }
   return {
-    topic: input.topic.trim(), audio, mimeType: input.mimeType,
+    topic: input.topic.trim(), audio, mimeType: input.mimeType, prior,
     gaps: gaps.map(gap => ({ at: gap.at, seconds: gap.seconds })).sort((a, b) => a.at - b.at),
     snapshots: snapshots.map(item => {
       // The built-in board sends PNG; a webcam frame arrives as JPEG.
@@ -83,8 +96,9 @@ export function restoreTimes({ duration, segments }, gaps = []) {
 }
 
 // Speech and board in the order they happened, so the examiner can relate them.
-export function explanationMessages({ topic, snapshots }, { duration, segments }) {
+export function explanationMessages({ topic, snapshots }, { duration, segments, breaks = [] }) {
   const events = [
+    ...breaks.map(seconds => ({ seconds, blocks: [{ type: 'text', text: `[${clock(seconds)}] The student read your earlier review and continued the explanation from here.` }] })),
     ...segments.map(item => ({ seconds: item.start, blocks: [{ type: 'text', text: `[${clock(item.start)}] ${item.text}` }] })),
     ...snapshots.map(item => ({ seconds: item.seconds, blocks: [{ type: 'text', text: `[${clock(item.seconds)}] Whiteboard at this moment:` }, { type: 'image', mimeType: item.mimeType, data: item.data }] })),
   ].sort((a, b) => a.seconds - b.seconds);
@@ -99,6 +113,7 @@ export function validateReview(raw, duration) {
   const text = value => typeof value === 'string' && value.trim() ? value.trim() : fail();
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.holes) || typeof raw.ready !== 'boolean') fail();
   const holes = raw.holes.slice(0, maxHoles).map(hole => ({
+    kind: hole?.kind === 'wrong' || hole?.kind === 'missed' ? hole.kind : fail(),
     seconds: typeof hole?.seconds === 'number' && Number.isFinite(hole.seconds) ? Math.min(Math.max(0, hole.seconds), duration) : fail(),
     claim: text(hole.claim), problem: text(hole.problem), question: text(hole.question),
   }));
@@ -107,7 +122,12 @@ export function validateReview(raw, duration) {
 
 export async function reviewExplanation(input, query, transcribe, { signal } = {}) {
   // The topic is the one technical phrase known ahead of the recording.
-  const transcript = restoreTimes(await transcribe({ audio: input.audio, mimeType: input.mimeType, keyterms: input.topic.length <= 100 ? [input.topic] : [], signal }), input.gaps);
+  const heard = restoreTimes(await transcribe({ audio: input.audio, mimeType: input.mimeType, keyterms: input.topic.length <= 100 ? [input.topic] : [], signal }), input.gaps);
+  // A continued recording follows on from the end of what was said before.
+  const { prior } = input;
+  const transcript = prior
+    ? { duration: prior.duration + heard.duration, breaks: [...prior.breaks, prior.duration], segments: [...prior.segments, ...heard.segments.map(item => ({ ...item, start: item.start + prior.duration, end: item.end + prior.duration }))] }
+    : { ...heard, breaks: [] };
   const review = validateReview(await query(explanationInstructions, explanationMessages(input, transcript), explanationResponse, { signal }), transcript.duration);
   return { ...transcript, review };
 }
