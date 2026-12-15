@@ -7,6 +7,11 @@ import { createEquationField } from './inlineEquation'
 import { ComposerMenu } from './ComposerMenu'
 import './ChatComposer.css'
 import { TooltipButton } from './TooltipButton'
+import { dictationSupported, useDictation } from './useDictation'
+import { accountFetch } from '../accounts'
+
+// Bars in the dictation wave; one is added every 50 ms.
+const waveBars = 12
 
 function EquationIcon({ size }: { size: number }) {
   return <svg viewBox="0 0 28 28" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -15,9 +20,16 @@ function EquationIcon({ size }: { size: number }) {
   </svg>
 }
 
-export function ChatComposer({ value: draft, onChange, onSend, busy, className, sendLabel = 'Send', menuActions }: {
+function MicrophoneIcon({ size }: { size: number }) {
+  return <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="9" y="3" width="6" height="11" rx="3" />
+    <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" />
+  </svg>
+}
+
+export function ChatComposer({ value: draft, onChange, onSend, busy, className, sendLabel = 'Send', menuActions, fetcher = accountFetch }: {
   value: string; onChange: (value: string) => void; onSend: () => void; busy: boolean; className: string; sendLabel?: string
-  menuActions?: (close: () => void) => ReactNode
+  menuActions?: (close: () => void) => ReactNode; fetcher?: typeof accountFetch
 }) {
   // Hide the submitted draft while waiting; the caller keeps it for retries.
   const value = busy ? '' : draft
@@ -38,12 +50,6 @@ export function ChatComposer({ value: draft, onChange, onSend, busy, className, 
   const showToolbar = Boolean(activeField) && !busy && !warning
   useLayoutEffect(() => { setAttemptedSend(false) }, [value])
 
-  function attemptSend() {
-    if (busy || !value.trim()) return
-    setAttemptedSend(true)
-    if (!issue && value.length <= messageLimit) { setError(''); onSend() }
-  }
-
   const focusText = useCallback((position: number) => {
     requestAnimationFrame(() => {
       if (editor.current) focusDraft(editor.current, position)
@@ -51,6 +57,41 @@ export function ChatComposer({ value: draft, onChange, onSend, busy, className, 
       setActiveField(null)
     })
   }, [])
+  // Dictated words go where the cursor was when dictation started. The draft
+  // is locked meanwhile, so the text on each side of them cannot move.
+  const wave = useRef<HTMLSpanElement>(null)
+  const spoken = useRef<{ before: string; after: string; end: number } | null>(null)
+  const dictation = useDictation({
+    wave, fetcher,
+    onText: text => {
+      const place = spoken.current
+      if (!place) return
+      const lead = text && place.before && !/\s$/.test(place.before) ? ' ' : ''
+      const trail = text && place.after && !/^\s/.test(place.after) ? ' ' : ''
+      place.end = place.before.length + lead.length + text.length
+      callbacks.current.onChange(place.before + lead + text + trail + place.after)
+    },
+    onEnd: () => {
+      const place = spoken.current
+      spoken.current = null
+      if (place && editor.current) focusText(place.end)
+    },
+  })
+  const dictating = dictation.state !== 'idle'
+  const locked = busy || dictating
+  function toggleDictation() {
+    if (dictating) return dictation.stop()
+    const start = Math.min(cursor.current.start, value.length), end = Math.min(cursor.current.end, value.length)
+    spoken.current = { before: value.slice(0, start), after: value.slice(end), end: start }
+    void dictation.start()
+  }
+
+  function attemptSend() {
+    if (busy || !value.trim()) return
+    setAttemptedSend(true)
+    if (!issue && value.length <= messageLimit) { setError(''); dictation.stop(false); onSend() }
+  }
+
   const commitInput = useCallback(() => {
     const host = editor.current
     if (!host || composing.current || callbacks.current.busy) return
@@ -125,8 +166,8 @@ export function ChatComposer({ value: draft, onChange, onSend, busy, className, 
     }
   }, [value, commitInput, leaveEquation, removeEmptyEquation])
   useLayoutEffect(() => {
-    editor.current?.querySelectorAll<MathfieldElement>('math-field').forEach(math => { math.disabled = busy })
-  }, [busy, value])
+    editor.current?.querySelectorAll<MathfieldElement>('math-field').forEach(math => { math.disabled = locked })
+  }, [locked, value])
 
   function rememberCursor() {
     if (!editor.current || activeField?.hasFocus()) return
@@ -154,13 +195,13 @@ export function ChatComposer({ value: draft, onChange, onSend, busy, className, 
   }
   return <form className={`${className} math-composer`} onSubmit={event => { event.preventDefault(); attemptSend() }}>
     <ComposerMenu onOpen={rememberCursor}>{close => <>
-      <button type="button" disabled={busy} onClick={() => { close(); addEquation() }}><EquationIcon size={20} />Add equation</button>
+      <button type="button" disabled={locked} onClick={() => { close(); addEquation() }}><EquationIcon size={20} />Add equation</button>
       {menuActions?.(close)}
     </>}</ComposerMenu>
     <div className="math-composer-body">
-      {warning && <p id={warningId} className="equation-hint" role="alert">{warning}</p>}
+      {(warning || dictation.error) && <p id={warningId} className="equation-hint" role="alert">{warning || dictation.error}</p>}
       {toolbarField && <div className="equation-tools-slot" data-visible={showToolbar} inert={!showToolbar} aria-hidden={!showToolbar}><EquationTools field={toolbarField} /></div>}
-      <div ref={editor} className="mixed-draft" role="textbox" aria-label="Your explanation" aria-multiline="true" aria-disabled={busy} aria-invalid={Boolean(warning)} aria-describedby={warning ? warningId : undefined} data-placeholder="Explain your reasoning…" contentEditable={!busy} suppressContentEditableWarning
+      <div ref={editor} className="mixed-draft" role="textbox" aria-label="Your explanation" aria-multiline="true" aria-disabled={busy} aria-invalid={Boolean(warning)} aria-describedby={warning ? warningId : undefined} data-placeholder="Explain your reasoning…" contentEditable={!locked} suppressContentEditableWarning
         onPointerDownCapture={event => {
           const math = (event.target as HTMLElement).closest<MathfieldElement>('math-field')
           if (math && !busy) { setActiveField(math); setToolbarField(math) }
@@ -193,9 +234,13 @@ export function ChatComposer({ value: draft, onChange, onSend, busy, className, 
           }
         }} />
     </div>
-    <TooltipButton type="button" className="insert-equation" disabled={busy} aria-label="Add equation" tooltip="Add equation" onMouseDown={event => { rememberCursor(); event.preventDefault() }} onClick={addEquation}>
+    <TooltipButton type="button" className="insert-equation" disabled={locked} aria-label="Add equation" tooltip="Add equation" onMouseDown={event => { rememberCursor(); event.preventDefault() }} onClick={addEquation}>
       <EquationIcon size={26} />
     </TooltipButton>
+    {dictationSupported && <TooltipButton type="button" className="dictate" data-state={dictation.state} disabled={busy || dictation.state === 'finishing'} aria-pressed={dictating} aria-label={dictating ? 'Stop dictating' : 'Dictate'} tooltip={dictating ? 'Stop dictating' : 'Dictate'} onMouseDown={event => { rememberCursor(); event.preventDefault() }} onClick={toggleDictation}>
+      {dictating ? <span className="dictate-stop" /> : <MicrophoneIcon size={22} />}
+      {dictating && <span ref={wave} className="dictate-wave" aria-hidden="true">{Array.from({ length: waveBars }, (_, index) => <i key={index} />)}</span>}
+    </TooltipButton>}
     <div className="composer-send-slot" data-visible={showSend} inert={!showSend} aria-hidden={!showSend}>
       <button type="submit" className="send-button" disabled={!showSend} aria-label={sendLabel}>
         <span className="send-label">{sendLabel}</span>

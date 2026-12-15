@@ -25,12 +25,12 @@ import { EvaluationCache } from './turnCache.js';
 import { learnerFixes, readFixes } from './loopFixes.js';
 import { checklistItems } from '../../frontend/src/rubricChecklist.js';
 import { generatePuzzle, puzzlePrompt, validatePuzzleDescription } from './puzzleGeneration.js';
-import { transcribe, transcriptionHelp, transcriptionStatus } from './transcription.js';
+import { dictationAccess, transcribe, transcriptionHelp, transcriptionStatus } from './transcription.js';
 import { reviewExplanation, validateExplanation } from './spokenExplanation.js';
 
 const evaluatorCases = evaluatorComparisonCases;
 
-export function createApiServer({ query, hosted = false, env = process.env, promptsPath = promptFile, chatgpt = hosted ? null : createChatGPT(), providers = createProviderRegistry({ chatgpt, env }), accountService = createAccountService(env), transcriber = input => transcribe(input, { env }) } = {}) {
+export function createApiServer({ query, hosted = false, env = process.env, promptsPath = promptFile, chatgpt = hosted ? null : createChatGPT(), providers = createProviderRegistry({ chatgpt, env }), accountService = createAccountService(env), transcriber = input => transcribe(input, { env }), dictation = input => dictationAccess(input, { env }) } = {}) {
   const generateStudyGuidance = createStudyGuidanceGenerator();
   const claudeSelection = async () => ({ model: hosted ? await accountService.getClaudeModel() : '' });
   const allowedOrigins = hosted
@@ -208,6 +208,7 @@ export function createApiServer({ query, hosted = false, env = process.env, prom
       if (privileged && account.role !== 'admin') throw new AccountError('Admin access required.', 403);
       if (puzzleGeneration && req.method === 'GET') return send(200, puzzlePrompt());
       if (explanation && req.method === 'GET') return send(200, transcriptionStatus(env));
+      if (req.url === '/api/dictation') return req.method === 'POST' ? send(200, await dictation({})) : send(404, { error: 'Not found' });
       if (developer && req.method === 'GET') return send(200, { ...listPrompts(promptsPath), editable: !hosted });
       if (comparison && req.method === 'GET') return send(200, { cases: comparisonCases, corpusVersion, savedEvaluation: readSavedQuestionEvaluation() });
       if (evaluatorComparison && req.method === 'GET') return send(200, { cases: evaluatorCases, evaluatorVersion, deferred: deferredEvaluatorWork });

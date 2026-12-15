@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { createApiServer } from './server.js';
 import { testAuthorization, testAccountService } from './accessTestHelper.js';
-import { transcribe } from './transcription.js';
+import { dictationAccess, transcribe } from './transcription.js';
 import { explanationMessages, restoreTimes, validateExplanation, validateReview } from './spokenExplanation.js';
 
 const png = `data:image/png;base64,${Buffer.from('board').toString('base64')}`;
@@ -108,4 +108,26 @@ test('a continued recording follows the earlier one and tells the examiner where
   assert.ok(text.indexOf('[1:02] The student read your earlier review and continued the explanation from here.') < text.indexOf('[1:04] At fixed voltage the current halves.'));
   assert.equal((await invoke(server, { body: { ...recording, prior: { duration: 5, segments: [{ start: 0, end: 1, text: '' }] } } })).status, 400);
   assert.deepEqual((await invoke(server, { body: recording })).data.breaks, []);
+});
+
+test('dictation grants a short-lived token and never returns the key', async () => {
+  let call;
+  const env = { DEEPGRAM_API_KEY: 'test-only' };
+  const access = await dictationAccess({}, { env, fetcher: async (url, init) => { call = { url, init }; return Response.json({ access_token: 'short', expires_in: 30 }); } });
+  assert.equal(call.url, 'https://api.deepgram.com/v1/auth/grant');
+  assert.equal(call.init.headers.Authorization, 'Token test-only');
+  assert.deepEqual(JSON.parse(call.init.body), { ttl_seconds: 30 });
+  assert.equal(access.token, 'short');
+  const url = new URL(access.url);
+  assert.equal(url.origin + url.pathname, 'wss://api.deepgram.com/v1/listen');
+  assert.equal(url.searchParams.get('interim_results'), 'true');
+  assert.ok(!JSON.stringify(access).includes('test-only'));
+  await assert.rejects(dictationAccess({}, { env: {} }), { status: 503 });
+  await assert.rejects(dictationAccess({}, { env, fetcher: async () => new Response('{"err_msg":"secret detail"}', { status: 403 }) }), error => error.status === 502 && !error.message.includes('secret'));
+  await assert.rejects(dictationAccess({}, { env, fetcher: async () => Response.json({}) }), { status: 502 });
+
+  const server = createApiServer({ chatgpt: null, env: {}, accountService: testAccountService('student'), dictation: async () => ({ token: 'short', url: 'wss://api.deepgram.com/v1/listen' }) });
+  const request = method => { const req = Readable.from(method === 'POST' ? ['{}'] : []); Object.assign(req, { method, url: '/api/dictation', headers: { authorization: testAuthorization, host: 'localhost:3001', origin: 'http://localhost:5173', 'content-type': 'application/json' } }); return new Promise(resolve => server.emit('request', req, { setHeader() {}, writeHead(status) { this.status = status; }, end(body) { resolve({ status: this.status, data: JSON.parse(body) }); } })); };
+  assert.deepEqual(await request('POST'), { status: 200, data: { token: 'short', url: 'wss://api.deepgram.com/v1/listen' } });
+  assert.equal((await request('GET')).status, 404);
 });

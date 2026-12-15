@@ -21,6 +21,21 @@
 .insert-equation:hover:not(:disabled) { background: var(--surface-hover); }
 .insert-equation svg { display: block; color: #4b4b4b; }
 [data-theme="dark"] .insert-equation svg { color: var(--muted-foreground); }
+.dictate { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 8px; box-sizing: border-box; min-width: var(--composer-input-height); height: var(--composer-input-height); margin-left: var(--composer-send-gap); padding: 0; border: 1px solid var(--border); border-radius: calc(var(--composer-input-height) / 2); background: var(--surface); color: #4b4b4b; cursor: pointer; transition: background-color 150ms ease; }
+.dictate:hover:not(:disabled) { background: var(--surface-hover); }
+.dictate:not([data-state="idle"]) { padding: 0 12px; }
+[data-theme="dark"] .dictate { color: var(--muted-foreground); }
+.dictate-stop { flex: none; width: 12px; height: 12px; border-radius: 3px; background: var(--primary); }
+/* Red bars are speech being heard; gray bars are silence. */
+.dictate-wave { display: inline-flex; align-items: center; gap: 2px; height: 24px; overflow: hidden; animation: dictate-open 220ms cubic-bezier(.22, 1, .36, 1) both; }
+.dictate-wave i { flex: none; width: 3px; height: 10%; min-height: 3px; border-radius: 2px; background: #a3a3a3; transition: height 80ms linear; }
+.dictate-wave i.is-heard { background: var(--primary); }
+.dictate[data-state="starting"] .dictate-wave, .dictate[data-state="finishing"] .dictate-wave { opacity: .45; }
+@keyframes dictate-open {
+  from { max-width: 0; opacity: 0; }
+  to { max-width: 60px; opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) { .dictate-wave { animation: none; } .dictate-wave i { transition: none; } }
 .equation-tools-slot { position: absolute; z-index: 2; bottom: calc(100% + 8px); left: 0; box-sizing: border-box; max-width: 100%; padding: 6px; border: 1px solid var(--border); border-radius: 13px; background: var(--background); box-shadow: 0 2px 8px rgb(0 0 0 / .08); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .equation-tools-slot::-webkit-scrollbar { display: none; }
 .equation-tools-slot { opacity: 0; visibility: hidden; transform: translateY(6px); transition: opacity 180ms ease, transform 180ms ease, visibility 0s linear 180ms; }
@@ -53,7 +68,10 @@
   .chat-composer.math-composer { align-items: flex-end; --composer-input-height: 38px; }
   .math-composer .insert-equation { display: none; }
   form.math-composer .mixed-draft { padding: calc((var(--composer-input-height) - 26px) / 2) calc(var(--send-size) + 8px) calc((var(--composer-input-height) - 26px) / 2) 14px; border-radius: calc(var(--composer-input-height) / 2); background: var(--background); font-size: 1rem; }
-  .composer-menu { position: relative; display: block; flex: none; margin-right: 8px; }
+  .composer-menu { position: relative; display: block; flex: none; order: -2; margin-right: 8px; }
+  .math-composer .dictate { order: -1; margin: 0 8px 0 0; }
+  /* A shorter wave leaves the phone's draft more room. */
+  .dictate-wave i:nth-child(-n+5) { display: none; }
   .composer-menu-toggle { position: relative; display: grid; place-items: center; width: var(--composer-input-height); height: var(--composer-input-height); padding: 0; border-radius: 50%; background: var(--surface); color: var(--muted-foreground); cursor: pointer; transition: background-color 150ms ease; }
   .composer-menu-toggle::after { content: ""; position: absolute; inset: -3px; }
   .composer-menu-toggle svg { transition: transform 200ms cubic-bezier(.22, 1, .36, 1); }
