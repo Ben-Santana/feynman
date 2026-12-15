@@ -9,13 +9,24 @@ import './SpokenExplanation.css'
 // Draft developer tool: explain a topic aloud on a full-screen board, take
 // timestamped board snapshots, and get the holes named before submitting.
 type Snapshot = { seconds: number; image: string }
+// A silence left out of the audio: where it falls in the trimmed audio, and its length.
+type Gap = { at: number; seconds: number }
 type Segment = { start: number; end: number; text: string }
 type Hole = { seconds: number; claim: string; problem: string; question: string }
 type Result = { duration: number; segments: Segment[]; review: { verdict: string; ready: boolean; holes: Hole[] } }
+// Draw on the built-in board, or point a webcam at a real one.
+type Mode = 'board' | 'camera'
 type Phase = 'idle' | 'recording' | 'reviewing' | 'reviewed' | 'submitted'
 const limitSeconds = 180
 // One is kept back for the board as it stands when the recording stops.
 const maxSnapshots = 8
+// Longest edge, in pixels, of a webcam frame sent as a snapshot.
+const frameMaxEdge = 1568
+// A silence is recorded for this long, then left out until sound returns.
+const silenceSeconds = 3
+// Root-mean-square level below which the microphone counts as silent. Kept low
+// so quiet speech is never dropped; browsers already suppress background noise.
+const silenceLevel = .008
 const now = () => performance.now()
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
 const errorText = (error: unknown) => error instanceof Error ? error.name === 'TimeoutError' ? 'The review took too long. Please retry.' : error.message : 'The request failed. Please retry.'
@@ -37,6 +48,11 @@ export function SpokenExplanation({ fetcher = accountFetch }: { fetcher?: typeof
   const [phase, setPhase] = useState<Phase>('idle')
   const [elapsed, setElapsed] = useState(0)
   const [snapshots, setSnapshots] = useState<Snapshot[]>([])
+  const [mode, setMode] = useState<Mode>('board')
+  const [camera, setCamera] = useState<MediaStream | null>(null)
+  const cameraRef = useRef<MediaStream | null>(null)
+  const video = useRef<HTMLVideoElement>(null)
+  const [quiet, setQuiet] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [result, setResult] = useState<Result | null>(null)
@@ -45,14 +61,18 @@ export function SpokenExplanation({ fetcher = accountFetch }: { fetcher?: typeof
   const startedAt = useRef(0)
   const shots = useRef<Snapshot[]>([])
   const discard = useRef(false)
+  const gaps = useRef<Gap[]>([])
+  const listening = useRef(() => {})
   const request = useRef<AbortController | null>(null)
   const stopRef = useRef(() => {})
 
   useEffect(() => {
     const controller = new AbortController()
     fetcher('/api/developer/explanation', { signal: controller.signal }).then(response => response.json()).then(setStatus).catch(() => {})
-    return () => { controller.abort(); request.current?.abort(); discard.current = true; if (recorder.current?.state === 'recording') recorder.current.stop() }
+    return () => { controller.abort(); request.current?.abort(); discard.current = true; listening.current(); cameraRef.current?.getTracks().forEach(track => track.stop()); if (recorder.current && recorder.current.state !== 'inactive') recorder.current.stop() }
   }, [fetcher])
+
+  useEffect(() => { if (video.current) video.current.srcObject = camera }, [camera, mode])
 
   useEffect(() => {
     if (phase !== 'recording') return
@@ -64,9 +84,39 @@ export function SpokenExplanation({ fetcher = accountFetch }: { fetcher?: typeof
     return () => clearInterval(timer)
   }, [phase])
 
+  // A snapshot message is momentary; left up, it would hide the silence message.
+  useEffect(() => {
+    if (!notice) return
+    const timer = setTimeout(() => setNotice(''), 4000)
+    return () => clearTimeout(timer)
+  }, [notice])
+
   // The board reports nothing when it is empty; an unchanged board is skipped here.
+  function frame() {
+    const source = video.current
+    if (!source?.videoWidth) return undefined
+    const scale = Math.min(1, frameMaxEdge / Math.max(source.videoWidth, source.videoHeight))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.round(source.videoWidth * scale); canvas.height = Math.round(source.videoHeight * scale)
+    canvas.getContext('2d')?.drawImage(source, 0, 0, canvas.width, canvas.height)
+    // Photographs stay far smaller as JPEG than as PNG.
+    return canvas.toDataURL('image/jpeg', .85)
+  }
+  function stopCamera() {
+    cameraRef.current?.getTracks().forEach(track => track.stop())
+    cameraRef.current = null; setCamera(null)
+  }
+  async function choose(next: Mode) {
+    if (next === mode) return
+    setError(''); setNotice('')
+    if (next === 'board') { stopCamera(); setMode('board'); return }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'environment' } })
+      cameraRef.current = stream; setCamera(stream); setMode('camera')
+    } catch (reason) { setError(reason instanceof DOMException && reason.name === 'NotAllowedError' ? 'Camera access is blocked. Allow it in your browser settings.' : 'No camera is available.') }
+  }
   function capture(seconds: number) {
-    const image = board.current?.snapshot()?.image
+    const image = mode === 'camera' ? frame() : board.current?.snapshot()?.image
     if (!image) return 'empty'
     if (shots.current.at(-1)?.image === image) return 'unchanged'
     shots.current = [...shots.current, { seconds, image }]
@@ -78,7 +128,7 @@ export function SpokenExplanation({ fetcher = accountFetch }: { fetcher?: typeof
     if (shots.current.length >= maxSnapshots - 1) { setNotice(`${maxSnapshots - 1} snapshots is the limit. The final board is added when you stop.`); return }
     const seconds = (now() - startedAt.current) / 1000
     const outcome = capture(seconds)
-    setNotice(outcome === 'taken' ? `Snapshot ${shots.current.length} at ${clock(seconds)}` : outcome === 'empty' ? 'The board is empty.' : 'The board has not changed since the last snapshot.')
+    setNotice(outcome === 'taken' ? `Snapshot ${shots.current.length} at ${clock(seconds)}` : outcome === 'empty' ? mode === 'camera' ? 'The camera is not ready.' : 'The board is empty.' : 'The board has not changed since the last snapshot.')
   }
   async function record() {
     if (phase !== 'idle' || !status?.configured) return
@@ -91,28 +141,54 @@ export function SpokenExplanation({ fetcher = accountFetch }: { fetcher?: typeof
     const next = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: 32_000 })
     const chunks: Blob[] = []
     next.ondataavailable = event => { if (event.data.size) chunks.push(event.data) }
+    // Listen to the microphone level and pause the recorder through long
+    // silences. Paused time is absent from the audio, so each gap is noted to
+    // put transcript times back on the clock the snapshots use.
+    const audio = new AudioContext()
+    const analyser = audio.createAnalyser()
+    analyser.fftSize = 1024
+    audio.createMediaStreamSource(stream).connect(analyser)
+    const samples = new Float32Array(analyser.fftSize)
+    let lastSound = now(), pausedAt = 0, removed = 0
+    const closeGap = () => {
+      if (!pausedAt) return
+      gaps.current.push({ at: (pausedAt - startedAt.current) / 1000 - removed, seconds: (now() - pausedAt) / 1000 })
+      removed += (now() - pausedAt) / 1000; pausedAt = 0
+    }
+    const meter = setInterval(() => {
+      analyser.getFloatTimeDomainData(samples)
+      const level = Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length)
+      if (level >= silenceLevel) {
+        lastSound = now()
+        if (next.state === 'paused') { next.resume(); closeGap(); setQuiet(false) }
+      } else if (next.state === 'recording' && now() - lastSound >= silenceSeconds * 1000) {
+        next.pause(); pausedAt = now(); setQuiet(true)
+      }
+    }, 50)
+    listening.current = () => { clearInterval(meter); closeGap(); void audio.close().catch(() => {}); listening.current = () => {} }
     next.onstop = () => {
       stream.getTracks().forEach(track => track.stop())
       if (discard.current) return
-      void review(new Blob(chunks, { type: next.mimeType }), shots.current)
+      void review(new Blob(chunks, { type: next.mimeType }), shots.current, gaps.current)
     }
-    shots.current = []; setSnapshots([]); setElapsed(0); discard.current = false
+    shots.current = []; gaps.current = []; setSnapshots([]); setElapsed(0); setQuiet(false); discard.current = false
     recorder.current = next; startedAt.current = now()
     next.start(); setPhase('recording')
   }
   function stop() {
-    if (recorder.current?.state !== 'recording') return
+    if (!recorder.current || recorder.current.state === 'inactive') return
     capture((now() - startedAt.current) / 1000)
-    setNotice(''); setPhase('reviewing'); recorder.current.stop()
+    listening.current()
+    setNotice(''); setQuiet(false); setPhase('reviewing'); recorder.current.stop()
   }
   useEffect(() => { stopRef.current = stop })
-  async function review(audio: Blob, taken: Snapshot[]) {
+  async function review(audio: Blob, taken: Snapshot[], skipped: Gap[]) {
     request.current = new AbortController()
     try {
       const response = await fetcher('/api/developer/explanation', {
         method: 'POST', headers: { ...aiHeaders(), 'Content-Type': 'application/json' },
         signal: AbortSignal.any([request.current.signal, AbortSignal.timeout(150_000)]),
-        body: JSON.stringify({ topic: topic.trim(), mimeType: audio.type.split(';')[0], audio: await base64(audio), snapshots: taken }),
+        body: JSON.stringify({ topic: topic.trim(), mimeType: audio.type.split(';')[0], audio: await base64(audio), snapshots: taken, gaps: skipped }),
       })
       let data
       try { data = await response.json() } catch { throw new Error('Could not reach the API. Start the app with npm run dev.') }
@@ -125,12 +201,12 @@ export function SpokenExplanation({ fetcher = accountFetch }: { fetcher?: typeof
   }
   function reset() {
     request.current?.abort()
-    shots.current = []; setSnapshots([]); setResult(null); setElapsed(0); setError(''); setNotice(''); setPhase('idle')
+    shots.current = []; setSnapshots([]); setResult(null); setElapsed(0); setError(''); setNotice(''); setQuiet(false); setPhase('idle')
   }
   function close() {
-    if (recorder.current?.state === 'recording') { discard.current = true; recorder.current.stop() }
+    if (recorder.current && recorder.current.state !== 'inactive') { discard.current = true; listening.current(); recorder.current.stop() }
     if (phase === 'recording' || phase === 'reviewing') reset()
-    setOpen(false)
+    stopCamera(); setMode('board'); setOpen(false)
   }
 
   const timeline = result ? [
@@ -143,17 +219,22 @@ export function SpokenExplanation({ fetcher = accountFetch }: { fetcher?: typeof
     <label htmlFor="explain-topic">Topic</label>
     <input id="explain-topic" value={topic} maxLength={300} placeholder="e.g. Ohm’s law" onChange={event => setTopic(event.target.value)} />
     <button type="button" className="send-button" disabled={!topic.trim()} onClick={() => { setMounted(true); setOpen(true) }}>Open whiteboard</button>
-    <p className="developer-config-note">Recordings stop at 3 minutes. The audio goes to Deepgram for transcription and is not saved.</p>
+    <p className="developer-config-note">Recordings stop at 3 minutes. Silences longer than 3 seconds are left out. The audio goes to Deepgram for transcription and is not saved.</p>
     {status?.configured === false && <p className="developer-warning">Set DEEPGRAM_API_KEY in backend/.env, then restart the app.</p>}
     {mounted && createPortal(<div className="explain-board board-fullscreen" hidden={!open} role="dialog" aria-modal="true" aria-label={`Spoken explanation: ${topic.trim()}`}>
       <div className="explain-board-area">
-        <Whiteboard ref={board} open={open} />
+        <div className="explain-drawing" hidden={mode !== 'board'}><Whiteboard ref={board} open={open && mode === 'board'} /></div>
+        {mode === 'camera' && <video ref={video} className="explain-camera" autoPlay playsInline muted aria-label="Webcam" />}
+        <div className="explain-modes" role="group" aria-label="Snapshot source">
+          <button type="button" aria-pressed={mode === 'board'} onClick={() => void choose('board')}>Whiteboard</button>
+          <button type="button" aria-pressed={mode === 'camera'} onClick={() => void choose('camera')}>Webcam</button>
+        </div>
         <button type="button" className="explain-close" onClick={close}>Close</button>
-        {(phase === 'idle' || recording) && <div className="explain-controls">
-          {(notice || error) && <p className={error ? 'explain-notice is-error' : 'explain-notice'} role={error ? 'alert' : 'status'}>{error || notice}</p>}
+        {(phase === 'idle' || recording) && <div className={mode === 'camera' ? 'explain-controls is-camera' : 'explain-controls'}>
+          {(notice || error || quiet) && <p className={error ? 'explain-notice is-error' : 'explain-notice'} role={error ? 'alert' : 'status'}>{error || notice || 'Silence is not being recorded.'}</p>}
           <div className="explain-buttons">
             {recording
-              ? <button type="button" className="explain-record is-recording" onClick={stop}><span className="explain-dot" aria-hidden="true" />Stop <span className="explain-time">{clock(elapsed)} / {clock(limitSeconds)}</span></button>
+              ? <button type="button" className="explain-record is-recording" onClick={stop}><span className={quiet ? 'explain-dot is-quiet' : 'explain-dot'} aria-hidden="true" />Stop <span className="explain-time">{clock(elapsed)} / {clock(limitSeconds)}</span></button>
               : <button type="button" className="explain-record" disabled={!status?.configured} onClick={() => void record()}><span className="explain-dot" aria-hidden="true" />Record</button>}
             <button type="button" className="explain-snapshot" disabled={!recording} onClick={takeSnapshot}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 8h3l1.5-2h7L17 8h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
@@ -179,7 +260,7 @@ export function SpokenExplanation({ fetcher = accountFetch }: { fetcher?: typeof
             <h3>Recording <span>{clock(result.duration)}</span></h3>
             <ol className="explain-timeline">{timeline.map((item, index) => <li key={index}>
               <span className="explain-stamp">{clock(item.seconds)}</span>
-              {item.image ? <img src={item.image} alt={`Whiteboard at ${clock(item.seconds)}`} /> : <p>{item.text}</p>}
+              {item.image ? <img src={item.image} alt={`Snapshot at ${clock(item.seconds)}`} /> : <p>{item.text}</p>}
             </li>)}</ol>
           </div>
           <footer>

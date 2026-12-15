@@ -8,7 +8,15 @@
 .explain-board { position: fixed; z-index: 40; inset: 0; display: flex; background: var(--surface-raised); color: var(--foreground); font-family: "Fredoka", ui-rounded, system-ui, sans-serif; }
 .explain-board[hidden] { display: none; }
 .explain-board-area { position: relative; flex: 1; min-width: 0; display: flex; }
-.explain-board-area > .whiteboard { flex: 1; min-width: 0; height: 100%; }
+.explain-drawing { flex: 1; min-width: 0; display: flex; }
+.explain-drawing[hidden] { display: none; }
+.explain-drawing > .whiteboard { flex: 1; min-width: 0; height: 100%; }
+.explain-camera { flex: 1; min-width: 0; height: 100%; object-fit: contain; background: #141414; }
+.explain-modes { position: absolute; z-index: 3; top: 12px; left: 12px; display: flex; padding: 3px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface-raised); }
+.explain-modes button { padding: 5px 12px; border: 0; border-radius: 8px; background: none; color: var(--muted-foreground); font: inherit; font-size: 0.8125rem; cursor: pointer; }
+.explain-modes button[aria-pressed="true"] { background: var(--muted); color: var(--foreground); }
+.explain-modes button:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.explain-controls.is-camera { bottom: 16px; }
 .explain-close { position: absolute; z-index: 3; top: 12px; right: 12px; padding: 8px 14px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface-raised); color: var(--foreground); font: inherit; font-size: 0.8125rem; cursor: pointer; }
 .explain-close:hover { background: var(--muted); }
 
@@ -22,6 +30,7 @@
 .explain-record.is-recording { border-color: var(--primary); }
 .explain-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--primary); }
 .is-recording .explain-dot { border-radius: 2px; animation: explain-pulse 1.4s ease-in-out infinite; }
+.is-recording .explain-dot.is-quiet { animation: none; opacity: .35; }
 .explain-time { font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
 .explain-snapshot svg { width: 20px; height: 20px; }
 .explain-count { min-width: 20px; padding: 1px 6px; border-radius: 10px; background: var(--primary); color: var(--primary-foreground); font-size: 0.75rem; text-align: center; }

@@ -4,7 +4,7 @@ import { Readable } from 'node:stream';
 import { createApiServer } from './server.js';
 import { testAuthorization, testAccountService } from './accessTestHelper.js';
 import { transcribe } from './transcription.js';
-import { explanationMessages, validateExplanation, validateReview } from './spokenExplanation.js';
+import { explanationMessages, restoreTimes, validateExplanation, validateReview } from './spokenExplanation.js';
 
 const png = `data:image/png;base64,${Buffer.from('board').toString('base64')}`;
 const recording = { topic: 'Ohm\'s law', mimeType: 'audio/webm', audio: Buffer.from('sound').toString('base64'), snapshots: [{ seconds: 40, image: png }, { seconds: 5, image: png }] };
@@ -38,12 +38,23 @@ test('transcribe reports a missing key, a rejected key and silence without leaki
 test('explanation input is validated and ordered in time with its snapshots', () => {
   const input = validateExplanation(recording);
   assert.deepEqual(input.snapshots.map(item => item.seconds), [5, 40]);
+  assert.deepEqual(validateExplanation({ ...recording, snapshots: [{ seconds: 1, image: png.replace('image/png', 'image/jpeg') }] }).snapshots, [{ seconds: 1, mimeType: 'image/jpeg', data: Buffer.from('board').toString('base64') }]);
   assert.throws(() => validateExplanation({ ...recording, topic: ' ' }), /topic/);
   assert.throws(() => validateExplanation({ ...recording, mimeType: 'video/mp4' }), /audio/);
   assert.throws(() => validateExplanation({ ...recording, snapshots: [{ seconds: 1, image: 'data:image/svg+xml;base64,AAAA' }] }), /snapshot/);
   assert.throws(() => validateExplanation({ ...recording, snapshots: Array(9).fill({ seconds: 1, image: png }) }), /up to 8/);
   const [message] = explanationMessages(input, { duration: 62.4, segments: [{ start: 1.2, end: 9, text: 'First.' }, { start: 30, end: 41, text: 'Second.' }] });
   assert.deepEqual(message.content.map(block => block.type === 'image' ? 'image' : block.text.split('\n')[0]), ['Topic: Ohm\'s law', '[0:01] First.', '[0:05] Whiteboard at this moment:', 'image', '[0:30] Second.', '[0:40] Whiteboard at this moment:', 'image']);
+});
+
+test('transcript times are restored across silences left out of the audio', () => {
+  // Ten seconds of silence was dropped at 4s of audio, and five more at 12s.
+  const gaps = [{ at: 4, seconds: 10 }, { at: 12, seconds: 5 }];
+  const restored = restoreTimes({ duration: 20, segments: [{ start: 1, end: 3.5, text: 'a' }, { start: 4, end: 9, text: 'b' }, { start: 12.5, end: 20, text: 'c' }] }, gaps);
+  assert.deepEqual(restored, { duration: 35, segments: [{ start: 1, end: 3.5, text: 'a' }, { start: 14, end: 19, text: 'b' }, { start: 27.5, end: 35, text: 'c' }] });
+  assert.deepEqual(restoreTimes({ duration: 5, segments: [{ start: 1, end: 2, text: 'a' }] }).segments[0].start, 1);
+  assert.deepEqual(validateExplanation({ ...recording, gaps: [{ at: 9, seconds: 2 }, { at: 1, seconds: 4 }] }).gaps.map(gap => gap.at), [1, 9]);
+  assert.throws(() => validateExplanation({ ...recording, gaps: [{ at: -1, seconds: 2 }] }), /could not be read/);
 });
 
 test('review output is bounded to the recording and is never ready while holes remain', () => {
@@ -60,16 +71,18 @@ test('explanation endpoint reports setup, then returns the transcript and review
   let asked;
   const server = createApiServer({
     accountService: testAccountService(), chatgpt: null, env: { ANTHROPIC_API_KEY: 'test-only', DEEPGRAM_API_KEY: 'test-only' },
-    transcriber: async input => { assert.equal(input.audio.toString(), 'sound'); return { duration: 62.4, segments: [{ start: 30, end: 41, text: 'So doubling the resistance doubles the current.' }] }; },
+    transcriber: async input => { assert.equal(input.audio.toString(), 'sound'); return { duration: 52.4, segments: [{ start: 20, end: 31, text: 'So doubling the resistance doubles the current.' }] }; },
     query: (instructions, messages, response) => { asked = { instructions, messages, response }; return { verdict: 'The relationship is stated backwards.', ready: false, holes: [{ seconds: 30, claim: 'doubling the resistance doubles the current', problem: 'The direction of the dependence is wrong.', question: 'At fixed voltage, what happens to the current when resistance rises?' }] }; },
   });
   t.after(() => server.close());
   assert.equal((await invoke(server, { body: { ...recording, audio: 'not base64!' } })).status, 400);
-  const result = await invoke(server, { body: recording });
+  const result = await invoke(server, { body: { ...recording, gaps: [{ at: 10, seconds: 10 }] } });
   assert.equal(result.status, 200);
   assert.equal(asked.response.name, 'review_spoken_explanation');
   assert.equal(asked.messages[0].content.filter(block => block.type === 'image').length, 2);
   assert.equal(result.data.segments.length, 1);
+  assert.equal(result.data.segments[0].start, 30);
+  assert.equal(result.data.duration, 62.4);
   assert.equal(result.data.review.holes[0].seconds, 30);
   assert.equal(result.data.review.ready, false);
 });
